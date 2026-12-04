@@ -9,11 +9,9 @@ int main()
     if (result != "Hello") {
         std::cerr
             << "Test failed: unexpected result: "
-            << result
-            << std::endl;
+            << result << '\n';
         return 1;
     }
 
-    std::cout << "Test passed" << std::endl;
     return 0;
 }

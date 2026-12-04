@@ -14,6 +14,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 include(CTest)
 
 # Subdirectories
+add_subdirectory(third_party)
 add_subdirectory(library)
 add_subdirectory(source)
 
