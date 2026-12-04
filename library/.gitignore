@@ -1,0 +1,8 @@
+*
+!*/
+
+!/.gitignore
+
+!/CMakeLists.txt
+!/hello.cpp
+!/csv_writer.cpp

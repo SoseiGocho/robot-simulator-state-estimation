@@ -1,0 +1,9 @@
+*
+!*/
+
+!/.gitignore
+
+!/README.md
+!/plot_trajectory.py
+!/pyproject.toml
+!/uv.lock

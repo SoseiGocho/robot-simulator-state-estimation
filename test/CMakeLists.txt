@@ -26,3 +26,17 @@ add_test(
     COMMAND test_hello
 )
 
+add_executable(test_csv_writer
+    test_csv_writer.cpp
+)
+
+target_link_libraries(test_csv_writer
+    PRIVATE
+        robot_simulator_state_estimation_lib
+)
+
+add_test(
+    NAME test_csv_writer
+    COMMAND test_csv_writer
+)
+

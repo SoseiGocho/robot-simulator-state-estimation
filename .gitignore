@@ -3,6 +3,7 @@
 
 !/include
 !/library
+!/python
 !/source
 !/test
 !/third_party
@@ -11,6 +12,8 @@
 
 !/CMakeLists.txt
 !/CMakePresets.json
+
+!/AGENTS.md
 
 !/LICENSE
 !/README.md
