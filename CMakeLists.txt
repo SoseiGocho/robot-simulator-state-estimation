@@ -14,7 +14,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 include(CTest)
 
 # Subdirectories
-add_subdirectory(src)
+add_subdirectory(library)
+add_subdirectory(source)
 
 if(BUILD_TESTING)
     add_subdirectory(test)
