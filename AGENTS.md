@@ -2,7 +2,7 @@
 
 ## プロジェクト
 2D移動ロボットのシミュレーターと、その中で動作するデータ同化状態推定器を比較・評価するソフトウェア。
-現在はC++コア（シミュレーター・CLI）と、軌跡の可視化用Pythonツルが実装済み。以降の目標（未実装）：状態推定器のPythonインターフェース、リアルタイム描画WebUI、DNNによる非線形モデル近似、SQLiteによる実験データの蓄積・統計分析。
+現在はC++コア（シミュレーター・CLI）と、軌跡の可視化用Pythonツールが実装済み。以降の目標（未実装）：状態推定器のPythonインターフェース、リアルタイム描画WebUI、DNNによる非線形モデル近似、SQLiteによる実験データの蓄積・統計分析。
 
 ## ビルド & テスト
 CMake 3.21 必須。必ずPresetを使う（`CMAKE_BUILD_TYPE` を手動で指定しない）。
@@ -16,21 +16,24 @@ ctest --preset debug
 Release は `debug` を `release` に読み替える。
 - ビルド出力先は preset ごとに固定：`build/debug`、`build/release`（ルート直下の `build/` ではない）。
 - テストは `BUILD_TESTING=ON` でのみ構成される（preset が自動で有効化）。
+- CI（`.github/workflows/ci.yml`）は ubuntu/windows/macos × debug/release のマトリクスで上記3コマンドをそのまま実行する。「必ずPresetを使う」は CI との互換性維持のため。
 
 ## 重要な制約・ハマりどころ
 - **`third_party/eigen` は git submodule**。チェックアウト済みの場合でも新規クローン時は `git submodule update --init` が必要。未初期化ままだと構成が失敗する。
-- テストに gtest/boost 等のフレームワークは使っていない。`test/*.cpp` は素の `main()` を返し、終了コードで成否を判定し `add_test` で登録している。新しいテストも同形式を維持する（別框架の導入は明示的な判断を要する）。
+- テストに gtest/boost 等のフレームワークは使っていない。`test/*.cpp` は素の `main()` を返し、終了コードで成否を判定し `add_test` で登録している。新しいテストも同形式を維持する（別のフレームワークの導入は明示的な判断を要する）。
 - C++20 のみ。`CMAKE_CXX_EXTENSIONS OFF`（`-std=gnu++20` ではない）。
 - パブリックヘッダは `include/robot_simulator_state_estimation/` 配下。`library/` はこの include を PUBLIC で取り込む。
+- **各ディレクトリはホワイトリスト方式の `.gitignore`**（`*` + `!/ファイル名`）を使う。`include/`、`library/`、`source/`、`test/`、`python/` 等に新規ファイルを追加した際は、そのディレクトリの `.gitignore` に `!/ファイル名` を追記しないと git に黙って無視される。ファイル削除時は対応するホワイトリスト記述も削除する。
 
 ## 構造（所有権・エントリポイント）
 - `include/` — パブリックヘッダ（ライブラリ・実行ファイル双方が依存）。
 - `library/` — `robot_simulator_state_estimation_lib`（静的/共有ライブラリ）。コア実装を置く。
 - `source/` — CLI実行ファイル `robot_simulator_state_estimation`（`main.cpp`）。
-- `test/` — スモークテスト（現状 `test_eigen_smoke`、`test_hello`）。
-- `python/` — 軌跡のプロツル（matplotlib。環境管理は`uv`）。`plot_trajectory.py`。
+- `test/` — スモークテスト（現状 `test_eigen_smoke`、`test_csv_writer`）。
+- `python/` — 軌跡のプロット用Pythonツール（matplotlib。環境管理は`uv`）。`plot_trajectory.py`。
 - `third_party/` — Eigen3（submodule）。コア以外の実装は置かない。
+- `.github/` — CIワークフロー（`workflows/ci.yml`）。
 
 ## 追加が期待される今後の方針（未実装・未検証）
 WebUI・DNN・SQLite は計画段階。実装が始まるまで本ファイルには書かない。
-Pythonツル（軌跡可視化）は実装済み（`python/README.md`参照）。他言語の実装開始時に、各言語のビルド/テストコマンドと配置場所をここに追記する。
+Pythonツール（軌跡可視化）は実装済み（`python/README.md`参照）。他言語の実装開始時に、各言語のビルド/テストコマンドと配置場所をここに追記する。
