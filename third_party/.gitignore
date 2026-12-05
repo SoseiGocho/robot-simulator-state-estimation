@@ -3,6 +3,8 @@
 
 !/eigen
 
+!/nlohmann_json
+
 !/.gitignore
 
 !/CMakeLists.txt

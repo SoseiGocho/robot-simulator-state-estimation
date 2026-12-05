@@ -7,4 +7,5 @@
 
 !/test_eigen_smoke.cpp
 !/test_csv_writer.cpp
+!/test_config.cpp
 

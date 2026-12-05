@@ -3,6 +3,7 @@
 
 !/.gitignore
 
+!/config.hpp
 !/csv_writer.hpp
 !/motion_model.hpp
 !/simulator.hpp

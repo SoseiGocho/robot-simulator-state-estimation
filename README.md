@@ -38,10 +38,12 @@ CSVを出力できます。
 
 | オプション | 意味 | 既定値 |
 | --- | --- | --- |
+| `--config` | 設定JSONファイルのパス | なし |
 | `--v` | 直線速度 [m/s] | `1.0` |
 | `--w` | 角速度 [rad/s] | `0.2` |
 | `--dt` | 時間刻み [s] | `0.01` |
 | `--duration` | シミュレーション時間 [s] | `10` |
+| `--seed` | 乱数シード | `42` |
 | `--initial-x` | 初期位置 x [m] | `0` |
 | `--initial-y` | 初期位置 y [m] | `0` |
 | `--initial-theta` | 初期向き [rad] | `0` |
@@ -49,6 +51,37 @@ CSVを出力できます。
 | `--output` | 出力CSVパス | `output.csv` |
 
 全オプションは `--help` で確認できます。
+
+## 設定ファイル
+
+実験パラメータはJSONファイルでまとめて指定できます。`--config` で読み込み、
+コマンドラインオプションは設定ファイルの値を上書きします。
+
+```bash
+./build/debug/source/robot_simulator_state_estimation --config experiment.json --v 0.5
+```
+
+スキーマ（すべてのフィールドは省略可。既定値は下表のCLI既定値と同じ）:
+
+```json
+{
+  "simulator": {
+    "v": 1.0,
+    "w": 0.2,
+    "dt": 0.01,
+    "duration": 10.0,
+    "seed": 42,
+    "initial_state": {"x": 0.0, "y": 0.0, "theta": 0.0}
+  },
+  "output": {
+    "format": "csv",
+    "path": "output.csv"
+  }
+}
+```
+
+未知のキーや型の違う値はエラーとして拒否されます（タイプミスを見逃さないため）。
+`dt` と `duration` は正の値でなければなりません。
 
 ## プロットの利用
 
@@ -67,9 +100,9 @@ uv run plot_trajectory.py output.csv -o trajectory.png
 | `include/` | パブリックヘッダ（ライブラリ・実行ファイル双方が依存） |
 | `library/` | `robot_simulator_state_estimation_lib`（コア実装） |
 | `source/` | CLI実行ファイル `robot_simulator_state_estimation`（`main.cpp`） |
-| `test/` | スモークテスト（`test_eigen_smoke`、`test_csv_writer`） |
+| `test/` | スモークテスト（`test_eigen_smoke`、`test_csv_writer`、`test_config`） |
 | `python/` | 軌跡のプロット用Pythonツール |
-| `third_party/` | Eigen3（git submodule） |
+| `third_party/` | Eigen3、nlohmann/json（git submodule） |
 
 ## License
 
