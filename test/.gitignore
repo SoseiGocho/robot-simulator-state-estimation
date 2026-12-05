@@ -6,6 +6,5 @@
 !/CMakeLists.txt
 
 !/test_eigen_smoke.cpp
-!/test_hello.cpp
 !/test_csv_writer.cpp
 

@@ -67,7 +67,7 @@ uv run plot_trajectory.py output.csv -o trajectory.png
 | `include/` | パブリックヘッダ（ライブラリ・実行ファイル双方が依存） |
 | `library/` | `robot_simulator_state_estimation_lib`（コア実装） |
 | `source/` | CLI実行ファイル `robot_simulator_state_estimation`（`main.cpp`） |
-| `test/` | スモークテスト（`test_eigen_smoke`、`test_hello`） |
+| `test/` | スモークテスト（`test_eigen_smoke`、`test_csv_writer`） |
 | `python/` | 軌跡のプロット用Pythonツール |
 | `third_party/` | Eigen3（git submodule） |
 

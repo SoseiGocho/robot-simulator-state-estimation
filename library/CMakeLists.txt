@@ -1,6 +1,5 @@
 # Library
 add_library(robot_simulator_state_estimation_lib
-    hello.cpp
     csv_writer.cpp
 )
 
