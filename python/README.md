@@ -1,39 +1,29 @@
-# プロット用Pythonツール
+# プロット用 Python ツール
 
-C++シミュレーターがCSVで出力する軌跡（trajectory）をプロットします。
+C++ シミュレーターが CSV で出力する軌跡をプロットします。
 
-## CSVの生成
+## CSV の生成
 
-シミュレーターを実行します（デフォルトはドキュメント済みのシナリオに一致します:
-`v=1.0`、`w=0.2`、`dt=0.01`、`duration=10s`、原点スタート）:
+プロット対象の軌跡 CSV は C++ シミュレーターで生成します。実行コマンドとオプションの詳細はルート `README.md` の「CLI の利用」を参照してください。以下はリポジトリルートでの実行例（既定値）です。
 
 ```bash
 ./build/debug/source/robot_simulator_state_estimation --out csv --output output.csv
 ```
 
-その他のオプション（全オプションは`--help`で確認できます）。例えば開始点を別にする場合:
-
-```bash
-./build/debug/source/robot_simulator_state_estimation --v 1.0 --w 0.2 --initial-x 1 --initial-y -1
-```
-
 ## 軌跡のプロット
 
-これは[`uv`](https://docs.astral.sh/uv/)スクリプトプロジェクトです。初回実行時にバーチャル環境が
-作成・構築されます。
+これは [`uv`](https://docs.astral.sh/uv/) スクリプトプロジェクトです。初回実行時にバーチャル環境が作成されます。
+
+以下のコマンドはリポジトリルートで実行します。`cd python` で移動後、リポジトリルートにある CSV を `../output.csv` として指定します。
 
 ```bash
 cd python
 uv sync
-uv run plot_trajectory.py output.csv -o trajectory.png
+uv run plot_trajectory.py ../output.csv -o trajectory.png
 ```
 
-プロットは既定でカレントディレクトリの`trajectory.png`として保存されます。
+プロットは既定でカレントディレクトリの `trajectory.png` として保存されます。
 
-## 出力について
+## プロットの内容
 
-プロットは2段の図になります。上段が平面内の軌跡（開始点を緑・終点を赤で表示）、
-下段が各チャンネル（`x`、`y`、`theta`）の時間変化です。
-
-> 注: 本環境では画像の読み込みができないため、出力プロットの視覚的検証は除外してください。
-> コードが`trajectory.png`を生成することのみを確認してください。
+プロットは 2 段の図で構成されています。上段が平面内の軌跡（開始点は緑、終点は赤）、下段が各チャンネル（`x`、`y`、`theta`）の時間変化です。
