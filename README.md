@@ -14,6 +14,8 @@
 
 CMake 3.21 が必要です。必ず preset を使い、`CMAKE_BUILD_TYPE` を手動で指定しないでください。
 
+新規クローン時は、先に `git submodule update --init --recursive` を実行してください。
+
 ```bash
 cmake --preset debug
 cmake --build --preset debug --parallel
@@ -92,9 +94,9 @@ CSV で出力した軌跡を Python で可視化できます。詳細は [`pytho
 | `include/` | パブリックヘッダ（ライブラリと実行ファイルの双方が依存） |
 | `library/` | `robot_simulator_state_estimation_lib`（コア実装） |
 | `source/` | CLI 実行ファイル `robot_simulator_state_estimation`（`main.cpp`） |
-| `test/` | スモークテスト（`test_eigen_smoke`、`test_csv_writer`、`test_config`） |
+| `test/` | スモークテスト（Google Test）：`test_eigen_smoke`、`test_csv_writer`、`test_config` |
 | `python/` | 軌跡のプロット用 Python ツール |
-| `third_party/` | Eigen3、nlohmann/json（git submodule） |
+| `third_party/` | Eigen3、nlohmann/json、GoogleTest（git submodule） |
 
 ## License
 

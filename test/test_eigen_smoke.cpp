@@ -1,10 +1,9 @@
-#include<cmath>
-#include<iostream>
-#include<limits>
+#include <limits>
 
-#include<Eigen/Core>
+#include <Eigen/Core>
+#include <gtest/gtest.h>
 
-int main()
+TEST(EigenSmokeTest, MatrixMultiply)
 {
     Eigen::Matrix2d matrix;
     matrix <<
@@ -18,14 +17,5 @@ int main()
         7.0, 10.0,
         15.0, 22.0;
 
-    if (!result.isApprox(expected, std::numeric_limits<double>::epsilon())) {
-        std::cerr
-            << "Test failed: unexpected result.\n"
-            << "Expected:\n" << expected << '\n'
-            << "Got:\n" << result << '\n';
-        return 1;
-    }
-
-    return 0;
+    EXPECT_TRUE(result.isApprox(expected, std::numeric_limits<double>::epsilon()));
 }
-

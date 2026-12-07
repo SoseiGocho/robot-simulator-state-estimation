@@ -19,9 +19,9 @@ Release は `debug` を `release` に読み替える。
 - CI（`.github/workflows/ci.yml`）は ubuntu/windows/macos × debug/release のマトリクスで上記3コマンドをそのまま実行する。「必ずPresetを使う」は CI との互換性維持のため。
 
 ## 重要な制約・ハマりどころ
-- **`third_party/eigen` と `third_party/nlohmann_json` は git submodule**。チェックアウト済みの場合でも新規クローン時は `git submodule update --init` が必要。未初期化ままだと構成が失敗する。CI の checkout にも `submodules: recursive` が必要（既に対応済み）。
+- **`third_party/eigen`、`third_party/nlohmann_json`、`third_party/googletest` は git submodule**。チェックアウト済みの場合でも新規クローン時は `git submodule update --init` が必要。未初期化ままだと構成が失敗する。CI の checkout にも `submodules: recursive` が必要（既に対応済み）。
 - 実験設定は JSON ファイル（CLI の `--config`）で与えられる。スキーマと既定値は `include/robot_simulator_state_estimation/config.hpp` のコメントが正。CLI フラグは設定ファイルの値を上書きする。未知のキーはエラーで拒否する。
-- テストに gtest/boost 等のフレームワークは使っていない。`test/*.cpp` は素の `main()` を返し、終了コードで成否を判定し `add_test` で登録している。新しいテストも同形式を維持する（別のフレームワークの導入は明示的な判断を要する）。
+- テストは Google Test（`third_party/googletest` submodule、v1.18.0）を使う。各テスト実行ファイルは `GTest::gtest_main` をリンクし、`TEST()` マクロで書く。`add_test` は実行ファイル1つにつき1件登録する既存形式を維持する。
 - C++20 のみ。`CMAKE_CXX_EXTENSIONS OFF`（`-std=gnu++20` ではない）。
 - パブリックヘッダは `include/robot_simulator_state_estimation/` 配下。`library/` はこの include を PUBLIC で取り込む。
 - **各ディレクトリはホワイトリスト方式の `.gitignore`**（`*` + `!/ファイル名`）を使う。`include/`、`library/`、`source/`、`test/`、`python/` 等に新規ファイルを追加した際は、そのディレクトリの `.gitignore` に `!/ファイル名` を追記しないと git に黙って無視される。ファイル削除時は対応するホワイトリスト記述も削除する。
@@ -32,7 +32,7 @@ Release は `debug` を `release` に読み替える。
 - `source/` — CLI実行ファイル `robot_simulator_state_estimation`（`main.cpp`）。
 - `test/` — スモークテスト（現状 `test_eigen_smoke`、`test_csv_writer`、`test_config`）。
 - `python/` — 軌跡のプロット用Pythonツール（matplotlib。環境管理は`uv`）。`plot_trajectory.py`。
-- `third_party/` — Eigen3、nlohmann/json（いずれも submodule）。コア以外の実装は置かない。
+- `third_party/` — Eigen3、nlohmann/json、GoogleTest（いずれも submodule）。コア以外の実装は置かない。
 - `.github/` — CIワークフロー（`workflows/ci.yml`）。
 
 ## 追加が期待される今後の方針（未実装・未検証）

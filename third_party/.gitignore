@@ -3,6 +3,8 @@
 
 !/eigen
 
+!/googletest
+
 !/nlohmann_json
 
 !/.gitignore
