@@ -5,6 +5,7 @@ add_executable(test_eigen_smoke
 target_link_libraries(test_eigen_smoke
     PRIVATE
         Eigen3::Eigen
+        GTest::gtest_main
 )
 
 add_test(
@@ -19,6 +20,7 @@ add_executable(test_csv_writer
 target_link_libraries(test_csv_writer
     PRIVATE
         robot_simulator_state_estimation_lib
+        GTest::gtest_main
 )
 
 add_test(
@@ -33,10 +35,10 @@ add_executable(test_config
 target_link_libraries(test_config
     PRIVATE
         robot_simulator_state_estimation_lib
+        GTest::gtest_main
 )
 
 add_test(
     NAME test_config
     COMMAND test_config
 )
-
