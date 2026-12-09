@@ -4,6 +4,8 @@
 #include <Eigen/Dense>
 #include <cmath>
 #include <cstdint>
+#include <limits>
+#include <memory>
 #include <numeric>
 #include <random>
 #include <stdexcept>
@@ -210,4 +212,274 @@ TEST(NoiseModelTest, CovarianceIsSigmaSquaredIdentity) {
 // A negative sigma is a programming error and is rejected.
 TEST(NoiseModelTest, NegativeSigmaThrows) {
     EXPECT_THROW(rsse::GaussianNoise(-0.1), std::invalid_argument);
+}
+
+// A NaN sigma is a programming error and is rejected.
+TEST(NoiseModelTest, NanSigmaThrows) {
+    EXPECT_THROW(rsse::GaussianNoise(std::numeric_limits<double>::quiet_NaN()),
+                 std::invalid_argument);
+}
+
+// --- UniformNoise ---
+
+// A range of 0 leaves the observation unchanged and draws no randomness.
+TEST(UniformNoiseTest, ZeroRangeReturnsCleanObservation) {
+    rsse::UniformNoise noise(0.0);
+    std::mt19937 rng(kSeed);
+    const rsse::Observation clean{3.5, -2.25};
+
+    const rsse::Observation obs = noise.apply(clean, rng);
+
+    EXPECT_DOUBLE_EQ(obs[0], 3.5);
+    EXPECT_DOUBLE_EQ(obs[1], -2.25);
+}
+
+// Two RNGs with the same seed produce identical noise sequences.
+TEST(UniformNoiseTest, SameSeedProducesIdenticalSequence) {
+    rsse::UniformNoise noise(0.5);
+    std::mt19937 rng_a(kSeed);
+    std::mt19937 rng_b(kSeed);
+    const rsse::Observation clean{0.0, 0.0};
+
+    for (int i = 0; i < 10; ++i) {
+        const rsse::Observation obs_a = noise.apply(clean, rng_a);
+        const rsse::Observation obs_b = noise.apply(clean, rng_b);
+        EXPECT_TRUE(obs_a.isApprox(obs_b, kTol));
+    }
+}
+
+// The noise stays within [-range, +range] on every axis.
+TEST(UniformNoiseTest, NoiseStaysWithinBounds) {
+    constexpr double kRange = 0.5;
+    rsse::UniformNoise noise(kRange);
+    std::mt19937 rng(kSeed);
+    const rsse::Observation clean{0.0, 0.0};
+
+    for (int i = 0; i < kSamples; ++i) {
+        const rsse::Observation obs = noise.apply(clean, rng);
+        EXPECT_GE(obs[0], -kRange);
+        EXPECT_LE(obs[0], kRange);
+        EXPECT_GE(obs[1], -kRange);
+        EXPECT_LE(obs[1], kRange);
+    }
+}
+
+// The noise is unbiased: the sample mean of the errors is close to zero.
+TEST(UniformNoiseTest, NoiseMeanIsApproximatelyZero) {
+    constexpr double kRange = 0.5;
+    rsse::UniformNoise noise(kRange);
+    std::mt19937 rng(kSeed);
+    const rsse::Observation clean{0.0, 0.0};
+
+    std::vector<double> xs;
+    xs.reserve(kSamples);
+    for (int i = 0; i < kSamples; ++i) {
+        xs.push_back(noise.apply(clean, rng)[0]);
+    }
+
+    // Standard error of the mean is std / sqrt(N); allow 4x for safety.
+    const double tol = 4.0 * kRange / std::sqrt(3.0) / std::sqrt(static_cast<double>(kSamples));
+    EXPECT_LT(std::abs(mean_of(xs)), tol);
+}
+
+// The sample standard deviation of the noise matches range / sqrt(3).
+TEST(UniformNoiseTest, NoiseStandardDeviationMatchesTheory) {
+    constexpr double kRange = 0.5;
+    rsse::UniformNoise noise(kRange);
+    std::mt19937 rng(kSeed);
+    const rsse::Observation clean{0.0, 0.0};
+
+    std::vector<double> xs;
+    xs.reserve(kSamples);
+    for (int i = 0; i < kSamples; ++i) {
+        xs.push_back(noise.apply(clean, rng)[0]);
+    }
+
+    const double expected_std = kRange / std::sqrt(3.0);
+    EXPECT_NEAR(sample_stddev(xs), expected_std, 0.1 * expected_std);
+}
+
+// The per-axis errors follow a uniform distribution: the fraction within
+// the middle half of the range is close to 0.5.
+TEST(UniformNoiseTest, NoiseFollowsUniformDistribution) {
+    constexpr double kRange = 0.5;
+    rsse::UniformNoise noise(kRange);
+    std::mt19937 rng(kSeed);
+    const rsse::Observation clean{0.0, 0.0};
+
+    int within_middle_half = 0;
+    for (int i = 0; i < kSamples; ++i) {
+        if (std::abs(noise.apply(clean, rng)[0]) < 0.5 * kRange) {
+            ++within_middle_half;
+        }
+    }
+
+    EXPECT_NEAR(within_middle_half / static_cast<double>(kSamples), 0.5, 0.05);
+}
+
+// The covariance is range^2 / 3 times the identity matrix.
+TEST(UniformNoiseTest, CovarianceIsRangeSquaredOverThreeIdentity) {
+    constexpr double kRange = 0.5;
+    rsse::UniformNoise noise(kRange);
+
+    const Eigen::Matrix2d expected = (kRange * kRange / 3.0) * Eigen::Matrix2d::Identity();
+
+    EXPECT_TRUE(noise.covariance().isApprox(expected, kTol));
+}
+
+// A negative or NaN range is a programming error and is rejected.
+TEST(UniformNoiseTest, InvalidRangeThrows) {
+    EXPECT_THROW(rsse::UniformNoise(-0.1), std::invalid_argument);
+    EXPECT_THROW(rsse::UniformNoise(std::numeric_limits<double>::quiet_NaN()),
+                 std::invalid_argument);
+}
+
+// --- CompositeNoise ---
+
+// The covariance is the sum of the component covariances.
+TEST(CompositeNoiseTest, CovarianceIsSumOfComponents) {
+    // A braced-init-list of unique_ptrs would require copying (the
+    // initializer_list constructor is preferred), so the vector is filled
+    // explicitly with moves.
+    std::vector<std::unique_ptr<rsse::NoiseModel>> components;
+    components.push_back(std::make_unique<rsse::GaussianNoise>(0.3));
+    components.push_back(std::make_unique<rsse::UniformNoise>(0.6));
+    rsse::CompositeNoise noise(std::move(components));
+
+    const Eigen::Matrix2d expected =
+        (0.3 * 0.3 + 0.6 * 0.6 / 3.0) * Eigen::Matrix2d::Identity();
+
+    EXPECT_TRUE(noise.covariance().isApprox(expected, kTol));
+}
+
+// Applying the components in order is equivalent to applying them manually
+// one after another with the same RNG stream.
+TEST(CompositeNoiseTest, ApplyChainsComponentsInOrder) {
+    const rsse::Observation clean{1.0, -1.0};
+    std::vector<std::unique_ptr<rsse::NoiseModel>> components;
+    components.push_back(std::make_unique<rsse::GaussianNoise>(0.5));
+    components.push_back(std::make_unique<rsse::UniformNoise>(0.25));
+    rsse::CompositeNoise composite(std::move(components));
+    std::mt19937 rng_composite(kSeed);
+    const rsse::Observation obs_composite = composite.apply(clean, rng_composite);
+
+    rsse::GaussianNoise gaussian(0.5);
+    rsse::UniformNoise uniform(0.25);
+    std::mt19937 rng_manual(kSeed);
+    rsse::Observation obs_manual = gaussian.apply(clean, rng_manual);
+    obs_manual = uniform.apply(obs_manual, rng_manual);
+
+    EXPECT_TRUE(obs_composite.isApprox(obs_manual, kTol));
+}
+
+// Two RNGs with the same seed produce identical composite noise.
+TEST(CompositeNoiseTest, SameSeedProducesIdenticalSequence) {
+    std::vector<std::unique_ptr<rsse::NoiseModel>> components_a;
+    components_a.push_back(std::make_unique<rsse::GaussianNoise>(0.5));
+    components_a.push_back(std::make_unique<rsse::UniformNoise>(0.25));
+    rsse::CompositeNoise noise_a(std::move(components_a));
+    std::vector<std::unique_ptr<rsse::NoiseModel>> components_b;
+    components_b.push_back(std::make_unique<rsse::GaussianNoise>(0.5));
+    components_b.push_back(std::make_unique<rsse::UniformNoise>(0.25));
+    rsse::CompositeNoise noise_b(std::move(components_b));
+    std::mt19937 rng_a(kSeed);
+    std::mt19937 rng_b(kSeed);
+    const rsse::Observation clean{0.0, 0.0};
+
+    for (int i = 0; i < 10; ++i) {
+        EXPECT_TRUE(noise_a.apply(clean, rng_a).isApprox(noise_b.apply(clean, rng_b), kTol));
+    }
+}
+
+// An empty component list is a programming error and is rejected.
+TEST(CompositeNoiseTest, EmptyComponentsThrows) {
+    EXPECT_THROW(rsse::CompositeNoise({}), std::invalid_argument);
+}
+
+// --- create_noise_model ---
+
+// A gaussian-only config produces gaussian noise (same seed -> same output).
+TEST(NoiseModelFactoryTest, GaussianOnlyMatchesGaussianNoise) {
+    rsse::NoiseConfig config;
+    config.types = {"gaussian"};
+    config.sigma = 0.5;
+    const std::unique_ptr<rsse::NoiseModel> model = rsse::create_noise_model(config);
+
+    rsse::GaussianNoise reference(0.5);
+    std::mt19937 rng_model(kSeed);
+    std::mt19937 rng_reference(kSeed);
+    const rsse::Observation clean{0.0, 0.0};
+    EXPECT_TRUE(model->apply(clean, rng_model).isApprox(reference.apply(clean, rng_reference), kTol));
+}
+
+// A uniform-only config produces uniform noise (same seed -> same output).
+TEST(NoiseModelFactoryTest, UniformOnlyMatchesUniformNoise) {
+    rsse::NoiseConfig config;
+    config.types = {"uniform"};
+    config.range = 0.25;
+    const std::unique_ptr<rsse::NoiseModel> model = rsse::create_noise_model(config);
+
+    rsse::UniformNoise reference(0.25);
+    std::mt19937 rng_model(kSeed);
+    std::mt19937 rng_reference(kSeed);
+    const rsse::Observation clean{0.0, 0.0};
+    EXPECT_TRUE(model->apply(clean, rng_model).isApprox(reference.apply(clean, rng_reference), kTol));
+}
+
+// Combined types apply the components in listed order (gaussian first).
+TEST(NoiseModelFactoryTest, CombinedTypesApplyInListedOrder) {
+    rsse::NoiseConfig config;
+    config.types = {"gaussian", "uniform"};
+    config.sigma = 0.5;
+    config.range = 0.25;
+    const std::unique_ptr<rsse::NoiseModel> model = rsse::create_noise_model(config);
+
+    rsse::GaussianNoise gaussian(0.5);
+    rsse::UniformNoise uniform(0.25);
+    std::mt19937 rng_model(kSeed);
+    std::mt19937 rng_reference(kSeed);
+    const rsse::Observation clean{0.0, 0.0};
+    rsse::Observation expected = gaussian.apply(clean, rng_reference);
+    expected = uniform.apply(expected, rng_reference);
+    EXPECT_TRUE(model->apply(clean, rng_model).isApprox(expected, kTol));
+}
+
+// The listed order changes the noise (it determines the RNG consumption
+// order), so reversed types produce a different observation.
+TEST(NoiseModelFactoryTest, OrderAffectsOutput) {
+    rsse::NoiseConfig gu;
+    gu.types = {"gaussian", "uniform"};
+    gu.sigma = 0.5;
+    gu.range = 0.25;
+    rsse::NoiseConfig ug = gu;
+    ug.types = {"uniform", "gaussian"};
+
+    const std::unique_ptr<rsse::NoiseModel> model_gu = rsse::create_noise_model(gu);
+    const std::unique_ptr<rsse::NoiseModel> model_ug = rsse::create_noise_model(ug);
+    std::mt19937 rng_gu(kSeed);
+    std::mt19937 rng_ug(kSeed);
+    const rsse::Observation clean{0.0, 0.0};
+    EXPECT_FALSE(model_gu->apply(clean, rng_gu).isApprox(model_ug->apply(clean, rng_ug), kTol));
+}
+
+// An unknown noise type is rejected.
+TEST(NoiseModelFactoryTest, UnknownTypeThrows) {
+    rsse::NoiseConfig config;
+    config.types = {"cauchy"};
+    EXPECT_THROW(rsse::create_noise_model(config), std::invalid_argument);
+}
+
+// An empty type list is rejected.
+TEST(NoiseModelFactoryTest, EmptyTypesThrows) {
+    rsse::NoiseConfig config;
+    config.types = {};
+    EXPECT_THROW(rsse::create_noise_model(config), std::invalid_argument);
+}
+
+// A negative parameter is rejected (propagated from the component).
+TEST(NoiseModelFactoryTest, NegativeSigmaThrows) {
+    rsse::NoiseConfig config;
+    config.types = {"gaussian"};
+    config.sigma = -0.1;
+    EXPECT_THROW(rsse::create_noise_model(config), std::invalid_argument);
 }

@@ -5,6 +5,7 @@
 #include <fstream>
 #include <limits>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -147,4 +148,179 @@ TEST(ExperimentConfigTest, Validation) {
 
     config.control[0] = std::numeric_limits<double>::quiet_NaN();
     EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+}
+
+// Sensor defaults: GPS enabled, period 0.1 s, noise enabled (gaussian with
+// sigma 0.1), CSV output to gps.csv.
+TEST(ExperimentConfigTest, SensorDefaults) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    ASSERT_TRUE(rsse::parse_experiment_config_json("{}", config, error)) << error;
+    EXPECT_TRUE(config.sensors.gps.enabled);
+    EXPECT_DOUBLE_EQ(config.sensors.gps.period, 0.1);
+    EXPECT_TRUE(config.sensors.gps.noise.enabled);
+    EXPECT_EQ(config.sensors.gps.noise.types, (std::vector<std::string>{"gaussian"}));
+    EXPECT_DOUBLE_EQ(config.sensors.gps.noise.sigma, 0.1);
+    EXPECT_DOUBLE_EQ(config.sensors.gps.noise.range, 0.2);
+    EXPECT_TRUE(config.sensors.gps.output.write_csv);
+    EXPECT_EQ(config.sensors.gps.output.path, "gps.csv");
+}
+
+// Full sensor configuration: every field set explicitly.
+TEST(ExperimentConfigTest, FullSensorConfiguration) {
+    const std::string text = R"({
+  "sensors": {
+    "gps": {
+      "enabled": false,
+      "period": 0.25,
+      "noise": {
+        "enabled": false,
+        "types": ["gaussian", "uniform"],
+        "sigma": 0.3,
+        "range": 0.05
+      },
+      "output": {"format": "none", "path": "obs.csv"}
+    }
+  }
+})";
+    rsse::ExperimentConfig config;
+    std::string error;
+    ASSERT_TRUE(rsse::parse_experiment_config_json(text, config, error)) << error;
+    EXPECT_FALSE(config.sensors.gps.enabled);
+    EXPECT_DOUBLE_EQ(config.sensors.gps.period, 0.25);
+    EXPECT_FALSE(config.sensors.gps.noise.enabled);
+    EXPECT_EQ(config.sensors.gps.noise.types, (std::vector<std::string>{"gaussian", "uniform"}));
+    EXPECT_DOUBLE_EQ(config.sensors.gps.noise.sigma, 0.3);
+    EXPECT_DOUBLE_EQ(config.sensors.gps.noise.range, 0.05);
+    EXPECT_FALSE(config.sensors.gps.output.write_csv);
+    EXPECT_EQ(config.sensors.gps.output.path, "obs.csv");
+}
+
+// Partial sensor configuration: only sensors.gps.enabled; the rest keep defaults.
+TEST(ExperimentConfigTest, PartialSensorConfiguration) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    ASSERT_TRUE(rsse::parse_experiment_config_json(
+                    R"({"sensors": {"gps": {"enabled": false}}})", config, error))
+        << error;
+    EXPECT_FALSE(config.sensors.gps.enabled);
+    EXPECT_DOUBLE_EQ(config.sensors.gps.period, 0.1);
+    EXPECT_TRUE(config.sensors.gps.noise.enabled);
+}
+
+// Partial noise configuration: only types; sigma and range keep defaults.
+TEST(ExperimentConfigTest, PartialNoiseConfiguration) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    ASSERT_TRUE(rsse::parse_experiment_config_json(
+                    R"({"sensors": {"gps": {"noise": {"types": ["uniform"]}}}})", config, error))
+        << error;
+    EXPECT_EQ(config.sensors.gps.noise.types, (std::vector<std::string>{"uniform"}));
+    EXPECT_DOUBLE_EQ(config.sensors.gps.noise.sigma, 0.1);
+    EXPECT_DOUBLE_EQ(config.sensors.gps.noise.range, 0.2);
+}
+
+// Unknown keys are rejected in the sensor sections too.
+TEST(ExperimentConfigTest, UnknownSensorKeysRejected) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    EXPECT_FALSE(rsse::parse_experiment_config_json(R"({"sensors": {"lidar": {}}})", config, error));
+    EXPECT_FALSE(rsse::parse_experiment_config_json(
+                     R"({"sensors": {"gps": {"nooze": true}}})", config, error));
+    EXPECT_FALSE(rsse::parse_experiment_config_json(
+                     R"({"sensors": {"gps": {"noise": {"typ": "gaussian"}}}})", config, error));
+    EXPECT_FALSE(rsse::parse_experiment_config_json(
+                     R"({"sensors": {"gps": {"output": {"fmt": "csv"}}}})", config, error));
+}
+
+// Wrong types in the sensor sections are rejected.
+TEST(ExperimentConfigTest, WrongSensorTypesRejected) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    EXPECT_FALSE(rsse::parse_experiment_config_json(
+                     R"({"sensors": {"gps": {"enabled": "yes"}}})", config, error));
+    EXPECT_FALSE(rsse::parse_experiment_config_json(
+                     R"({"sensors": {"gps": {"period": "fast"}}})", config, error));
+    EXPECT_FALSE(rsse::parse_experiment_config_json(R"({"sensors": "nope})", config, error));
+    EXPECT_FALSE(rsse::parse_experiment_config_json(
+                     R"({"sensors": {"gps": "nope"}})", config, error));
+    EXPECT_FALSE(rsse::parse_experiment_config_json(
+                     R"({"sensors": {"gps": {"noise": 42}}})", config, error));
+}
+
+// Invalid noise type lists are rejected.
+TEST(ExperimentConfigTest, InvalidNoiseTypesRejected) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    // types must be an array of strings
+    EXPECT_FALSE(rsse::parse_experiment_config_json(
+        R"({"sensors": {"gps": {"noise": {"types": "gaussian"}}}})", config, error));
+    EXPECT_FALSE(rsse::parse_experiment_config_json(
+        R"({"sensors": {"gps": {"noise": {"types": [42]}}}})", config, error));
+    // unknown type names
+    EXPECT_FALSE(rsse::parse_experiment_config_json(
+        R"({"sensors": {"gps": {"noise": {"types": ["cauchy"]}}}})", config, error));
+    // empty list
+    EXPECT_FALSE(rsse::parse_experiment_config_json(
+        R"({"sensors": {"gps": {"noise": {"types": []}}}})", config, error));
+    // duplicates
+    EXPECT_FALSE(rsse::parse_experiment_config_json(
+        R"({"sensors": {"gps": {"noise": {"types": ["gaussian", "gaussian"]}}}})", config, error));
+}
+
+// Parameters belonging to a noise type that is not listed are rejected.
+TEST(ExperimentConfigTest, MismatchedNoiseParamsRejected) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    // range without uniform
+    EXPECT_FALSE(rsse::parse_experiment_config_json(
+        R"({"sensors": {"gps": {"noise": {"types": ["gaussian"], "range": 0.1}}}})", config, error));
+    // sigma without gaussian
+    EXPECT_FALSE(rsse::parse_experiment_config_json(
+        R"({"sensors": {"gps": {"noise": {"types": ["uniform"], "sigma": 0.1}}}})", config, error));
+    // range with the default types (gaussian only)
+    EXPECT_FALSE(rsse::parse_experiment_config_json(
+        R"({"sensors": {"gps": {"noise": {"range": 0.1}}}})", config, error));
+    // both parameters with both types listed is fine
+    EXPECT_TRUE(rsse::parse_experiment_config_json(
+                    R"({"sensors": {"gps": {"noise": {"types": ["gaussian", "uniform"],
+                       "sigma": 0.1, "range": 0.2}}}})",
+                    config, error))
+        << error;
+}
+
+// Sensor validation: period must be positive; sigma and range must be
+// non-negative and finite; types must be a non-empty list of known,
+// unique names.
+TEST(ExperimentConfigTest, SensorValidation) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    ASSERT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+
+    config.sensors.gps.period = 0.0;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.sensors.gps.period = -0.1;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.sensors.gps.period = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.sensors.gps.period = 0.1;
+
+    config.sensors.gps.noise.sigma = -0.1;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.sensors.gps.noise.sigma = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.sensors.gps.noise.sigma = 0.1;
+
+    config.sensors.gps.noise.range = -0.1;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.sensors.gps.noise.range = 0.2;
+
+    config.sensors.gps.noise.types = {};
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.sensors.gps.noise.types = {"cauchy"};
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.sensors.gps.noise.types = {"gaussian", "gaussian"};
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.sensors.gps.noise.types = {"gaussian"};
+    EXPECT_TRUE(rsse::validate_experiment_config(config, error)) << error;
 }

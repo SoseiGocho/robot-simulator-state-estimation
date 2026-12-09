@@ -87,3 +87,18 @@ add_test(
     NAME test_noise_model
     COMMAND test_noise_model
 )
+
+add_executable(test_observation_schedule
+    test_observation_schedule.cpp
+)
+
+target_link_libraries(test_observation_schedule
+    PRIVATE
+        robot_simulator_state_estimation_lib
+        GTest::gtest_main
+)
+
+add_test(
+    NAME test_observation_schedule
+    COMMAND test_observation_schedule
+)

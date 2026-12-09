@@ -38,3 +38,65 @@ TEST(CsvWriterTest, WritesTrajectoryAndReopens) {
 
     std::remove(path.c_str());
 }
+
+TEST(CsvWriterTest, WritesObservationsAndReopens) {
+    const std::string path = "test_csv_writer_observations.csv";
+
+    const std::vector<rsse::ObservationSample> samples = {
+        {0.0, rsse::Observation{1.5, -2.5}},
+        {0.1, rsse::Observation{1.6, -2.4}},
+    };
+
+    ASSERT_TRUE(rsse::write_observation_csv(path, samples));
+
+    std::ifstream ifs(path);
+    ASSERT_TRUE(static_cast<bool>(ifs)) << "cannot reopen " << path;
+
+    std::string header;
+    ASSERT_TRUE(std::getline(ifs, header));
+    EXPECT_EQ(header, "time,obs_x,obs_y");
+
+    std::string first_row;
+    ASSERT_TRUE(std::getline(ifs, first_row));
+    EXPECT_EQ(first_row, "0.000000,1.500000,-2.500000");
+
+    // first_row was consumed above, so the count starts at 1.
+    long data_lines = 1;
+    std::string line;
+    while (std::getline(ifs, line)) {
+        if (!line.empty()) {
+            ++data_lines;
+        }
+    }
+    EXPECT_EQ(data_lines, static_cast<long>(samples.size()));
+
+    std::remove(path.c_str());
+}
+
+TEST(CsvWriterTest, WritesHeaderOnlyForEmptyObservations) {
+    const std::string path = "test_csv_writer_empty_observations.csv";
+
+    ASSERT_TRUE(rsse::write_observation_csv(path, {}));
+
+    std::ifstream ifs(path);
+    ASSERT_TRUE(static_cast<bool>(ifs)) << "cannot reopen " << path;
+
+    std::string header;
+    ASSERT_TRUE(std::getline(ifs, header));
+    EXPECT_EQ(header, "time,obs_x,obs_y");
+
+    long data_lines = 0;
+    std::string line;
+    while (std::getline(ifs, line)) {
+        if (!line.empty()) {
+            ++data_lines;
+        }
+    }
+    EXPECT_EQ(data_lines, 0);
+
+    std::remove(path.c_str());
+}
+
+TEST(CsvWriterTest, ObservationWriteFailsForUnopenablePath) {
+    EXPECT_FALSE(rsse::write_observation_csv("test_csv_writer_missing_dir/output.csv", {}));
+}

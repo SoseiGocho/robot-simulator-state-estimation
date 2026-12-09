@@ -2,8 +2,11 @@
 #define ROBOT_SIMULATOR_STATE_ESTIMATION_NOISE_MODEL_HPP
 
 #include <Eigen/Dense>
+#include <memory>
 #include <random>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 #include "robot_simulator_state_estimation/type.hpp"
 
@@ -32,9 +35,9 @@ public:
 class GaussianNoise final : public NoiseModel {
 public:
     // `sigma` is the per-axis noise standard deviation [m] and must be
-    // non-negative. Throws std::invalid_argument if sigma is negative.
+    // non-negative. Throws std::invalid_argument if sigma is negative or NaN.
     explicit GaussianNoise(double sigma) : sigma_(sigma) {
-        if (sigma < 0.0) {
+        if (!(sigma >= 0.0)) {
             throw std::invalid_argument("GaussianNoise: sigma must be non-negative");
         }
     }
@@ -59,6 +62,102 @@ public:
 private:
     double sigma_;
 };
+
+// Isotropic uniform noise: adds an independent perturbation drawn from
+// U(-range, +range) to each axis of the observation. A range of 0 leaves
+// the observation unchanged and draws no randomness.
+class UniformNoise final : public NoiseModel {
+public:
+    // `range` is the half-width of the uniform distribution [m] and must be
+    // non-negative. Throws std::invalid_argument if range is negative or NaN.
+    explicit UniformNoise(double range) : range_(range) {
+        if (!(range >= 0.0)) {
+            throw std::invalid_argument("UniformNoise: range must be non-negative");
+        }
+    }
+
+    Observation apply(const Observation& clean, std::mt19937& rng) const override {
+        if (range_ == 0.0) {
+            return clean;
+        }
+        // std::uniform_real_distribution requires a positive range, so it is
+        // only constructed when range > 0.
+        std::uniform_real_distribution<double> dist(-range_, range_);
+        Observation noisy = clean;
+        noisy[0] += dist(rng);
+        noisy[1] += dist(rng);
+        return noisy;
+    }
+
+    Eigen::Matrix2d covariance() const override {
+        // Var(U(-a, a)) = a^2 / 3.
+        return (range_ * range_ / 3.0) * Eigen::Matrix2d::Identity();
+    }
+
+private:
+    double range_;
+};
+
+// Sums the perturbations of several noise models by applying them in order.
+// The covariance of the composite is the sum of the component covariances
+// (valid because the components are independent). The listed order fixes the
+// order in which randomness is consumed from the RNG, so it affects
+// reproducibility for a given seed.
+class CompositeNoise final : public NoiseModel {
+public:
+    // Takes ownership of `components`, which must not be empty. Throws
+    // std::invalid_argument if the list is empty.
+    explicit CompositeNoise(std::vector<std::unique_ptr<NoiseModel>> components)
+        : components_(std::move(components)) {
+        if (components_.empty()) {
+            throw std::invalid_argument("CompositeNoise: at least one component is required");
+        }
+    }
+
+    Observation apply(const Observation& clean, std::mt19937& rng) const override {
+        Observation obs = clean;
+        for (const std::unique_ptr<NoiseModel>& component : components_) {
+            obs = component->apply(obs, rng);
+        }
+        return obs;
+    }
+
+    Eigen::Matrix2d covariance() const override {
+        Eigen::Matrix2d total = Eigen::Matrix2d::Zero();
+        for (const std::unique_ptr<NoiseModel>& component : components_) {
+            total += component->covariance();
+        }
+        return total;
+    }
+
+private:
+    std::vector<std::unique_ptr<NoiseModel>> components_;
+};
+
+// Builds a noise model from `config`: one component per entry of `types`,
+// summed in listed order. A single type yields that component directly;
+// several types yield a CompositeNoise. Throws std::invalid_argument if
+// `types` is empty, contains an unknown type, or a component parameter
+// (sigma / range) is negative or NaN.
+inline std::unique_ptr<NoiseModel> create_noise_model(const NoiseConfig& config) {
+    if (config.types.empty()) {
+        throw std::invalid_argument("create_noise_model: at least one noise type is required");
+    }
+    std::vector<std::unique_ptr<NoiseModel>> components;
+    for (const std::string& type : config.types) {
+        if (type == "gaussian") {
+            components.push_back(std::make_unique<GaussianNoise>(config.sigma));
+        } else if (type == "uniform") {
+            components.push_back(std::make_unique<UniformNoise>(config.range));
+        } else {
+            throw std::invalid_argument("create_noise_model: unknown noise type '" + type + "'");
+        }
+    }
+    if (components.size() == 1) {
+        return std::move(components[0]);
+    }
+    return std::make_unique<CompositeNoise>(std::move(components));
+}
 
 }  // namespace robot_simulator_state_estimation
 
