@@ -20,7 +20,7 @@ uv run run_experiment.py --duration 20 --seed 7
 | --- | --- |
 | `output.csv` | 軌跡（シミュレーターの標準出力） |
 | `gps.csv` | GPS 観測値 |
-| `config.json` | 有効な設定（既定値 ← ベース設定 ← CLI 上書きの合并結果。常に保存） |
+| `config.json` | 有効な設定（既定値 ← ベース設定 ← CLI 上書きのマージ結果。常に保存） |
 | `run.log` | 実行コマンドと stdout / stderr |
 
 主なオプションは以下のとおりです。C++ CLI と同じ意味のオプションを受け取ります。
