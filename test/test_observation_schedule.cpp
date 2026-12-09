@@ -71,6 +71,6 @@ TEST(ObservationScheduleTest, LongRunObservesExactlyDurationOverPeriodPlusOne) {
 TEST(ObservationScheduleTest, InvalidPeriodThrows) {
     EXPECT_THROW(rsse::ObservationSchedule(0.0), std::invalid_argument);
     EXPECT_THROW(rsse::ObservationSchedule(-0.1), std::invalid_argument);
-    EXPECT_THROW(rsse::ObservationSchedule(std::numeric_limits<double>::quiet_NaN()),
+    EXPECT_THROW(rsse::ObservationSchedule{std::numeric_limits<double>::quiet_NaN()},
                  std::invalid_argument);
 }

@@ -216,7 +216,7 @@ TEST(NoiseModelTest, NegativeSigmaThrows) {
 
 // A NaN sigma is a programming error and is rejected.
 TEST(NoiseModelTest, NanSigmaThrows) {
-    EXPECT_THROW(rsse::GaussianNoise(std::numeric_limits<double>::quiet_NaN()),
+    EXPECT_THROW(rsse::GaussianNoise{std::numeric_limits<double>::quiet_NaN()},
                  std::invalid_argument);
 }
 
@@ -330,7 +330,7 @@ TEST(UniformNoiseTest, CovarianceIsRangeSquaredOverThreeIdentity) {
 // A negative or NaN range is a programming error and is rejected.
 TEST(UniformNoiseTest, InvalidRangeThrows) {
     EXPECT_THROW(rsse::UniformNoise(-0.1), std::invalid_argument);
-    EXPECT_THROW(rsse::UniformNoise(std::numeric_limits<double>::quiet_NaN()),
+    EXPECT_THROW(rsse::UniformNoise{std::numeric_limits<double>::quiet_NaN()},
                  std::invalid_argument);
 }
 
