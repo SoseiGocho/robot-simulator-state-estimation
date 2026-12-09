@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+"""Run the robot simulator and save outputs to a timestamped directory.
+
+Each invocation creates a directory named with the current timestamp under
+``runs/`` (configurable via ``--runs-dir``). The simulator's trajectory CSV
+and GPS observation CSV are written into that directory, together with a log
+of the command and its output. The effective configuration (base config file
+merged with CLI overrides) is always saved as ``config.json`` for
+reproducibility.
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+
+# Default configuration matching the C++ simulator defaults.
+DEFAULT_CONFIG: dict = {
+    "simulator": {
+        "v": 1.0,
+        "w": 0.2,
+        "dt": 0.01,
+        "duration": 10.0,
+        "seed": 42,
+        "initial_state": {"x": 0.0, "y": 0.0, "theta": 0.0},
+    },
+    "output": {
+        "format": "csv",
+        "path": "output.csv",
+    },
+    "sensors": {
+        "gps": {
+            "enabled": True,
+            "period": 0.1,
+            "noise": {
+                "enabled": True,
+                "types": ["gaussian"],
+                "sigma": 0.1,
+                "range": 0.2,
+            },
+            "output": {
+                "format": "csv",
+                "path": "gps.csv",
+            },
+        },
+    },
+}
+
+
+def find_binary() -> Path:
+    """Locate the simulator binary relative to the repository root."""
+    repo_root = Path(__file__).resolve().parent.parent
+    candidates = [
+        repo_root / "build" / "debug" / "source" / "robot_simulator_state_estimation",
+        repo_root / "build" / "release" / "source" / "robot_simulator_state_estimation",
+    ]
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+    raise FileNotFoundError(
+        "Simulator binary not found. Build with:\n"
+        "  cmake --preset debug && cmake --build --preset debug --parallel"
+    )
+
+
+def deep_merge(base: dict, override: dict) -> dict:
+    """Recursively merge *override* into a copy of *base*."""
+    result = copy.deepcopy(base)
+    for key, value in override.items():
+        if key in result and isinstance(result[key], dict) and isinstance(value, dict):
+            result[key] = deep_merge(result[key], value)
+        else:
+            result[key] = value
+    return result
+
+
+def build_effective_config(args: argparse.Namespace) -> dict:
+    """Build the effective config: defaults ← base file ← CLI overrides."""
+    # Start from defaults, then overlay the base config file if provided.
+    config = copy.deepcopy(DEFAULT_CONFIG)
+    if args.config:
+        config_path = Path(args.config)
+        if config_path.exists():
+            with open(config_path) as f:
+                base = json.load(f)
+            config = deep_merge(config, base)
+        else:
+            print(f"Warning: config file not found: {args.config}", file=sys.stderr)
+
+    # Apply CLI overrides.
+    sim = config.setdefault("simulator", {})
+    if args.v is not None:
+        sim["v"] = args.v
+    if args.w is not None:
+        sim["w"] = args.w
+    if args.dt is not None:
+        sim["dt"] = args.dt
+    if args.duration is not None:
+        sim["duration"] = args.duration
+    if args.seed is not None:
+        sim["seed"] = args.seed
+    init = sim.setdefault("initial_state", {})
+    if args.initial_x is not None:
+        init["x"] = args.initial_x
+    if args.initial_y is not None:
+        init["y"] = args.initial_y
+    if args.initial_theta is not None:
+        init["theta"] = args.initial_theta
+
+    gps = config.setdefault("sensors", {}).setdefault("gps", {})
+    if args.gps is not None:
+        gps["enabled"] = args.gps == "on"
+    if args.gps_period is not None:
+        gps["period"] = args.gps_period
+    noise = gps.setdefault("noise", {})
+    if args.gps_noise is not None:
+        noise["enabled"] = args.gps_noise == "on"
+    if args.gps_noise_type:
+        noise["types"] = args.gps_noise_type.split("+")
+    if args.gps_noise_sigma is not None:
+        noise["sigma"] = args.gps_noise_sigma
+    if args.gps_noise_range is not None:
+        noise["range"] = args.gps_noise_range
+
+    return config
+
+
+def build_command(binary: Path, args: argparse.Namespace, run_dir: Path) -> list[str]:
+    """Construct the simulator command line, forcing CSV output into *run_dir*."""
+    cmd = [str(binary)]
+    if args.config:
+        cmd.extend(["--config", args.config])
+    if args.v is not None:
+        cmd.extend(["--v", str(args.v)])
+    if args.w is not None:
+        cmd.extend(["--w", str(args.w)])
+    if args.dt is not None:
+        cmd.extend(["--dt", str(args.dt)])
+    if args.duration is not None:
+        cmd.extend(["--duration", str(args.duration)])
+    if args.seed is not None:
+        cmd.extend(["--seed", str(args.seed)])
+    if args.initial_x is not None:
+        cmd.extend(["--initial-x", str(args.initial_x)])
+    if args.initial_y is not None:
+        cmd.extend(["--initial-y", str(args.initial_y)])
+    if args.initial_theta is not None:
+        cmd.extend(["--initial-theta", str(args.initial_theta)])
+    if args.gps:
+        cmd.extend(["--gps", args.gps])
+    if args.gps_period is not None:
+        cmd.extend(["--gps-period", str(args.gps_period)])
+    if args.gps_noise:
+        cmd.extend(["--gps-noise", args.gps_noise])
+    if args.gps_noise_type:
+        cmd.extend(["--gps-noise-type", args.gps_noise_type])
+    if args.gps_noise_sigma is not None:
+        cmd.extend(["--gps-noise-sigma", str(args.gps_noise_sigma)])
+    if args.gps_noise_range is not None:
+        cmd.extend(["--gps-noise-range", str(args.gps_noise_range)])
+    # Force CSV output into the run directory (overrides config file values).
+    cmd.extend(["--output", str(run_dir / "output.csv")])
+    cmd.extend(["--gps-output", str(run_dir / "gps.csv")])
+    return cmd
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Run the robot simulator and save outputs to a timestamped directory.",
+    )
+    parser.add_argument("--config", help="Path to experiment config JSON")
+    parser.add_argument("--v", type=float, help="Linear velocity [m/s]")
+    parser.add_argument("--w", type=float, help="Angular velocity [rad/s]")
+    parser.add_argument("--dt", type=float, help="Time step [s]")
+    parser.add_argument("--duration", type=float, help="Simulation time [s]")
+    parser.add_argument("--seed", type=int, help="Random seed")
+    parser.add_argument("--initial-x", type=float, help="Initial x [m]")
+    parser.add_argument("--initial-y", type=float, help="Initial y [m]")
+    parser.add_argument("--initial-theta", type=float, help="Initial theta [rad]")
+    parser.add_argument("--gps", choices=["on", "off"], help="Simulate GPS sensor")
+    parser.add_argument("--gps-period", type=float, help="GPS sampling period [s]")
+    parser.add_argument("--gps-noise", choices=["on", "off"], help="Add GPS noise")
+    parser.add_argument(
+        "--gps-noise-type",
+        help="Noise types joined by '+' (gaussian, uniform)",
+    )
+    parser.add_argument("--gps-noise-sigma", type=float, help="Gaussian std [m]")
+    parser.add_argument("--gps-noise-range", type=float, help="Uniform half-width [m]")
+    parser.add_argument(
+        "--runs-dir",
+        default=None,
+        help="Directory for run outputs (default: <repo_root>/runs)",
+    )
+    args = parser.parse_args(argv)
+
+    # Resolve runs directory (default: repository root).
+    if args.runs_dir:
+        runs_dir = Path(args.runs_dir)
+    else:
+        runs_dir = Path(__file__).resolve().parent.parent / "runs"
+
+    # Create timestamped run directory.
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    run_dir = runs_dir / timestamp
+    if run_dir.exists():
+        print(f"Error: directory already exists: {run_dir}", file=sys.stderr)
+        return 1
+    run_dir.mkdir(parents=True)
+
+    # Locate the simulator binary.
+    try:
+        binary = find_binary()
+    except FileNotFoundError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+
+    # Build and save the effective config (defaults ← base file ← CLI overrides).
+    effective_config = build_effective_config(args)
+    config_path = run_dir / "config.json"
+    with open(config_path, "w") as f:
+        json.dump(effective_config, f, indent=2)
+        f.write("\n")
+
+    # Run the simulator.
+    cmd = build_command(binary, args, run_dir)
+    result = subprocess.run(cmd, capture_output=True, text=True)
+
+    # Write log.
+    log_path = run_dir / "run.log"
+    with open(log_path, "w") as f:
+        f.write(f"Command: {' '.join(cmd)}\n")
+        f.write(f"Exit code: {result.returncode}\n")
+        f.write(f"\n--- stdout ---\n{result.stdout}")
+        if result.stderr:
+            f.write(f"\n--- stderr ---\n{result.stderr}")
+
+    if result.returncode != 0:
+        print(
+            f"Error: simulator failed (exit code {result.returncode})",
+            file=sys.stderr,
+        )
+        if result.stderr:
+            print(result.stderr, file=sys.stderr)
+        return result.returncode
+
+    print(f"Run saved to {run_dir}")
+    if result.stdout:
+        print(result.stdout, end="")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

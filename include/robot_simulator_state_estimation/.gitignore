@@ -5,6 +5,9 @@
 
 !/config.hpp
 !/csv_writer.hpp
+!/gps_sensor.hpp
 !/motion_model.hpp
+!/noise_model.hpp
+!/observation_schedule.hpp
 !/simulator.hpp
 !/type.hpp

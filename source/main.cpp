@@ -1,5 +1,8 @@
 #include "robot_simulator_state_estimation/config.hpp"
 #include "robot_simulator_state_estimation/csv_writer.hpp"
+#include "robot_simulator_state_estimation/gps_sensor.hpp"
+#include "robot_simulator_state_estimation/noise_model.hpp"
+#include "robot_simulator_state_estimation/observation_schedule.hpp"
 #include "robot_simulator_state_estimation/simulator.hpp"
 #include "robot_simulator_state_estimation/type.hpp"
 
@@ -8,7 +11,10 @@
 #include <cstdint>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <optional>
+#include <random>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -30,6 +36,18 @@ void print_usage(const char* prog) {
         << "  --initial-theta <v>  initial theta [rad]    (default 0)\n"
         << "  --out <csv|none>     write CSV output       (default csv)\n"
         << "  --output <path>      output CSV path        (default output.csv)\n"
+        << "  --gps <on|off>       simulate GPS sensor    (default on)\n"
+        << "  --gps-period <val>   GPS sampling period [s] (default 0.1)\n"
+        << "  --gps-noise <on|off> add GPS noise          (default on)\n"
+        << "  --gps-noise-type <list>\n"
+        << "                       noise types joined by '+'\n"
+        << "                       (gaussian, uniform; default gaussian)\n"
+        << "  --gps-noise-sigma <val>\n"
+        << "                       gaussian std [m]       (default 0.1)\n"
+        << "  --gps-noise-range <val>\n"
+        << "                       uniform half-width [m] (default 0.2)\n"
+        << "  --gps-out <csv|none> write GPS CSV output   (default csv)\n"
+        << "  --gps-output <path>  GPS CSV path           (default gps.csv)\n"
         << "  -h, --help           show this help\n"
         << "\nCommand-line options override values loaded from --config.\n";
 }
@@ -48,6 +66,14 @@ int main(int argc, char** argv) {
     std::optional<double> opt_init_theta;
     std::optional<bool> opt_out_csv;
     std::optional<std::string> opt_output_path;
+    std::optional<bool> opt_gps_enabled;
+    std::optional<double> opt_gps_period;
+    std::optional<bool> opt_gps_noise_enabled;
+    std::optional<std::vector<std::string>> opt_gps_noise_types;
+    std::optional<double> opt_gps_noise_sigma;
+    std::optional<double> opt_gps_noise_range;
+    std::optional<bool> opt_gps_out_csv;
+    std::optional<std::string> opt_gps_output_path;
     int parse_error = 0;
 
     for (int i = 1; i < argc; ++i) {
@@ -90,6 +116,46 @@ int main(int argc, char** argv) {
                 ++parse_error;
                 return std::nullopt;
             }
+        };
+
+        auto require_on_off = [&](const char* name) -> std::optional<bool> {
+            if (i + 1 >= argc) {
+                std::cerr << "Error: missing value for " << name << '\n';
+                ++parse_error;
+                return std::nullopt;
+            }
+            const std::string text = argv[++i];  // consume the value
+            if (text == "on") {
+                return true;
+            }
+            if (text == "off") {
+                return false;
+            }
+            std::cerr << "Error: invalid value for " << name << ": '" << text
+                      << "' (expected 'on' or 'off')\n";
+            ++parse_error;
+            return std::nullopt;
+        };
+        // Split a '+'-joined list of noise type names; empty entries are an error.
+        auto require_type_list = [&](const char* name) -> std::optional<std::vector<std::string>> {
+            if (i + 1 >= argc) {
+                std::cerr << "Error: missing value for " << name << '\n';
+                ++parse_error;
+                return std::nullopt;
+            }
+            const std::string text = argv[++i];  // consume the value
+            std::vector<std::string> types;
+            std::istringstream stream(text);
+            std::string item;
+            while (std::getline(stream, item, '+')) {
+                if (item.empty()) {
+                    std::cerr << "Error: invalid type list for " << name << ": '" << text << "'\n";
+                    ++parse_error;
+                    return std::nullopt;
+                }
+                types.push_back(item);
+            }
+            return types;
         };
 
         if (arg == "--config") {
@@ -137,6 +203,41 @@ int main(int argc, char** argv) {
                 ++parse_error;
             } else {
                 opt_output_path = argv[++i];
+            }
+        } else if (arg == "--gps") {
+            opt_gps_enabled = require_on_off("--gps");
+        } else if (arg == "--gps-period") {
+            opt_gps_period = require_value("--gps-period");
+        } else if (arg == "--gps-noise") {
+            opt_gps_noise_enabled = require_on_off("--gps-noise");
+        } else if (arg == "--gps-noise-type") {
+            opt_gps_noise_types = require_type_list("--gps-noise-type");
+        } else if (arg == "--gps-noise-sigma") {
+            opt_gps_noise_sigma = require_value("--gps-noise-sigma");
+        } else if (arg == "--gps-noise-range") {
+            opt_gps_noise_range = require_value("--gps-noise-range");
+        } else if (arg == "--gps-out") {
+            if (i + 1 >= argc) {
+                std::cerr << "Error: missing value for --gps-out\n";
+                ++parse_error;
+            } else {
+                const std::string format = argv[++i];
+                if (format == "csv") {
+                    opt_gps_out_csv = true;
+                } else if (format == "none") {
+                    opt_gps_out_csv = false;
+                } else {
+                    std::cerr << "Error: invalid format for --gps-out: '" << format
+                              << "' (expected 'csv' or 'none')\n";
+                    ++parse_error;
+                }
+            }
+        } else if (arg == "--gps-output") {
+            if (i + 1 >= argc) {
+                std::cerr << "Error: missing value for --gps-output\n";
+                ++parse_error;
+            } else {
+                opt_gps_output_path = argv[++i];
             }
         } else if (arg == "-h" || arg == "--help") {
             print_usage(argv[0]);
@@ -192,6 +293,30 @@ int main(int argc, char** argv) {
     if (opt_output_path) {
         config.output.path = *opt_output_path;
     }
+    if (opt_gps_enabled) {
+        config.sensors.gps.enabled = *opt_gps_enabled;
+    }
+    if (opt_gps_period) {
+        config.sensors.gps.period = *opt_gps_period;
+    }
+    if (opt_gps_noise_enabled) {
+        config.sensors.gps.noise.enabled = *opt_gps_noise_enabled;
+    }
+    if (opt_gps_noise_types) {
+        config.sensors.gps.noise.types = *opt_gps_noise_types;
+    }
+    if (opt_gps_noise_sigma) {
+        config.sensors.gps.noise.sigma = *opt_gps_noise_sigma;
+    }
+    if (opt_gps_noise_range) {
+        config.sensors.gps.noise.range = *opt_gps_noise_range;
+    }
+    if (opt_gps_out_csv) {
+        config.sensors.gps.output.write_csv = *opt_gps_out_csv;
+    }
+    if (opt_gps_output_path) {
+        config.sensors.gps.output.path = *opt_gps_output_path;
+    }
 
     {
         std::string error;
@@ -203,14 +328,47 @@ int main(int argc, char** argv) {
 
     rsse::Simulator simulator(config.simulation, config.initial_state);
 
+    // GPS sensor machinery: the schedule decides when to observe, the sensor
+    // produces the clean observation, and the noise model perturbs it. The
+    // RNG is seeded from the experiment seed so runs are reproducible.
+    std::unique_ptr<rsse::ObservationSchedule> gps_schedule;
+    std::unique_ptr<rsse::NoiseModel> gps_noise;
+    std::mt19937 gps_rng(config.simulation.seed);
+    rsse::GpsSensor gps_sensor;
+    if (config.sensors.gps.enabled) {
+        gps_schedule = std::make_unique<rsse::ObservationSchedule>(config.sensors.gps.period);
+        if (config.sensors.gps.noise.enabled) {
+            gps_noise = rsse::create_noise_model(config.sensors.gps.noise);
+        }
+    }
+
+    std::vector<rsse::TrajectoryPoint> trajectory;
+    std::vector<rsse::ObservationSample> observations;
     const long n_steps =
         static_cast<long>(std::lround(config.simulation.duration / config.simulation.dt));
-    std::vector<rsse::TrajectoryPoint> trajectory;
     trajectory.reserve(static_cast<std::size_t>(n_steps) + 1);
+
+    // Record an observation at the current simulator state (with noise if
+    // configured). Called at t = 0 and whenever the schedule says due.
+    auto record_observation = [&](double time) {
+        rsse::Observation obs = gps_sensor.observe(simulator.state());
+        if (gps_noise) {
+            obs = gps_noise->apply(obs, gps_rng);
+        }
+        observations.push_back({time, obs});
+    };
+
     trajectory.push_back({0.0, simulator.state()});
+    if (gps_schedule && gps_schedule->due(0.0)) {
+        record_observation(0.0);
+    }
     for (long k = 1; k <= n_steps; ++k) {
         simulator.step(config.control);
-        trajectory.push_back({k * config.simulation.dt, simulator.state()});
+        const double time = k * config.simulation.dt;
+        trajectory.push_back({time, simulator.state()});
+        if (gps_schedule && gps_schedule->due(time)) {
+            record_observation(time);
+        }
     }
 
     if (config.output.write_csv) {
@@ -218,11 +376,27 @@ int main(int argc, char** argv) {
             return 1;
         }
     }
+    if (gps_schedule && config.sensors.gps.output.write_csv) {
+        if (!rsse::write_observation_csv(config.sensors.gps.output.path, observations)) {
+            return 1;
+        }
+    }
 
-    std::cout << "Simulated " << n_steps << " steps (" << trajectory.size()
-              << " samples). "
-              << (config.output.write_csv ? ("Wrote " + config.output.path)
-                                          : "No output file written")
-              << '\n';
+    std::ostringstream summary;
+    summary << "Simulated " << n_steps << " steps (" << trajectory.size()
+            << " samples). "
+            << (config.output.write_csv ? ("Wrote " + config.output.path)
+                                        : "No output file written");
+    if (gps_schedule) {
+        summary << "; GPS: " << observations.size() << " observations";
+        if (config.sensors.gps.output.write_csv) {
+            summary << ", wrote " << config.sensors.gps.output.path;
+        } else {
+            summary << ", no GPS output file written";
+        }
+    } else {
+        summary << "; GPS disabled";
+    }
+    std::cout << summary.str() << '\n';
     return 0;
 }

@@ -6,4 +6,5 @@
 !/README.md
 !/plot_trajectory.py
 !/pyproject.toml
+!/run_experiment.py
 !/uv.lock

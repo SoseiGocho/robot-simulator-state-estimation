@@ -7,6 +7,9 @@
 ロボットが直線と回転の制御入力から運動モデルに従って移動し、その軌跡を記録します。
 記録した軌跡はヘッダ付き CSV（`time,x,y,theta`）で出力でき、Python ツールで可視化できます。
 
+GPS 位置センサをシミュレートし、観測値を専用の CSV（`time,obs_x,obs_y`）に記録できます。
+観測間隔・ノイズの種類（ガウス / 一様、組み合わせ可）・ノイズパラメータ・出力の有無は CLI と設定ファイルで制御します。
+
 現状は C++ コア（シミュレーター、CLI）と軌跡の可視化用 Python ツールが実装済みです。
 以降の目標は、Python インターフェース、リアルタイム描画 WebUI、DNN による非線形モデル近似、SQLite による実験データの蓄積と統計分析です（いずれも未実装）。
 
@@ -50,6 +53,14 @@ Release は `debug` を `release` に読み替えてください。
 | `--initial-theta` | 初期向き [rad] | `0` |
 | `--out` | 出力形式 (`csv` / `none`) | `csv` |
 | `--output` | 出力 CSV パス | `output.csv` |
+| `--gps` | GPS センサ (`on` / `off`) | `on` |
+| `--gps-period` | GPS 観測間隔 [s] | `0.1` |
+| `--gps-noise` | ノイズ付加 (`on` / `off`) | `on` |
+| `--gps-noise-type` | ノイズの種類（`gaussian` / `uniform`、`+` 区切りで複数指定可） | `gaussian` |
+| `--gps-noise-sigma` | ガウスノイズの標準偏差 [m] | `0.1` |
+| `--gps-noise-range` | 一様ノイズの半幅 [m] | `0.2` |
+| `--gps-out` | GPS 観測の出力形式 (`csv` / `none`) | `csv` |
+| `--gps-output` | GPS 観測 CSV のパス | `gps.csv` |
 
 全オプションは `--help` で確認できます。
 
@@ -76,16 +87,33 @@ Release は `debug` を `release` に読み替えてください。
   "output": {
     "format": "csv",
     "path": "output.csv"
+  },
+  "sensors": {
+    "gps": {
+      "enabled": true,
+      "period": 0.1,
+      "noise": {
+        "enabled": true,
+        "types": ["gaussian"],
+        "sigma": 0.1,
+        "range": 0.2
+      },
+      "output": {
+        "format": "csv",
+        "path": "gps.csv"
+      }
+    }
   }
 }
 ```
 
 未知のキーや型の違う値はエラーとして拒否されます（タイプミスを見逃さないため）。
 `dt` と `duration` は正の値でなければなりません。
+`types` は `gaussian` と `uniform` のみ・重複なし・空不可で、`sigma` は `gaussian`、`range` は `uniform` が含まれるときのみ指定できます。
 
 ## プロットの利用
 
-CSV で出力した軌跡を Python で可視化できます。詳細は [`python/README.md`](./python/README.md) を参照してください。
+CSV で出力した軌跡を Python で可視化できます。詳細は [`script/README.md`](./script/README.md) を参照してください。
 
 ## 構造
 
@@ -94,8 +122,8 @@ CSV で出力した軌跡を Python で可視化できます。詳細は [`pytho
 | `include/` | パブリックヘッダ（ライブラリと実行ファイルの双方が依存） |
 | `library/` | `robot_simulator_state_estimation_lib`（コア実装） |
 | `source/` | CLI 実行ファイル `robot_simulator_state_estimation`（`main.cpp`） |
-| `test/` | スモークテスト（Google Test）：`test_eigen_smoke`、`test_csv_writer`、`test_config` |
-| `python/` | 軌跡のプロット用 Python ツール |
+| `test/` | テスト（Google Test）：`test_eigen_smoke`、`test_csv_writer`、`test_config`、`test_simulator`、`test_gps_sensor`、`test_noise_model`、`test_observation_schedule` |
+| `script/` | 補助スクリプト（軌跡プロット、実験タスクランナー） |
 | `third_party/` | Eigen3、nlohmann/json、GoogleTest（git submodule） |
 
 ## License

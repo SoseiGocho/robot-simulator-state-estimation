@@ -2,6 +2,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
@@ -78,6 +79,20 @@ bool read_optional_string(const json& obj, const std::string& key, std::string& 
     return true;
 }
 
+// Read an optional boolean field; `out` is unchanged if the key is absent.
+bool read_optional_bool(const json& obj, const std::string& key, bool& out, std::string& error) {
+    auto it = obj.find(key);
+    if (it == obj.end()) {
+        return true;
+    }
+    if (!it->is_boolean()) {
+        error = "field '" + key + "' must be a boolean";
+        return false;
+    }
+    out = it->get<bool>();
+    return true;
+}
+
 // Reject any key in `obj` that is not listed in `allowed`. Returns false (with
 // `error` set) on the first unknown key.
 bool reject_unknown_keys(const json& obj, const std::vector<std::string>& allowed, std::string& error) {
@@ -147,8 +162,11 @@ bool parse_simulator(const json& sim, ExperimentConfig& config, std::string& err
     return true;
 }
 
-bool parse_output(const json& out, ExperimentConfig& config, std::string& error) {
-    if (!require_object(out, "'output'", error)) {
+// Parse an output section ("format" / "path") into `output`. `context` names
+// the section in error messages (e.g. "'output'" or "'sensors.gps.output'").
+bool parse_output_object(const json& out, const std::string& context,
+                         OutputConfig& output, std::string& error) {
+    if (!require_object(out, context, error)) {
         return false;
     }
     static const std::vector<std::string> allowed = {"format", "path"};
@@ -164,16 +182,144 @@ bool parse_output(const json& out, ExperimentConfig& config, std::string& error)
         }
         const std::string format = format_it->get<std::string>();
         if (format == "csv") {
-            config.output.write_csv = true;
+            output.write_csv = true;
         } else if (format == "none") {
-            config.output.write_csv = false;
+            output.write_csv = false;
         } else {
             error = "field 'format' must be 'csv' or 'none'";
             return false;
         }
     }
 
-    if (!read_optional_string(out, "path", config.output.path, error)) {
+    if (!read_optional_string(out, "path", output.path, error)) {
+        return false;
+    }
+    return true;
+}
+
+bool parse_output(const json& out, ExperimentConfig& config, std::string& error) {
+    return parse_output_object(out, "'output'", config.output, error);
+}
+
+// Parse the noise section of a sensor: "enabled", "types", "sigma", "range".
+// The consistency between `types` and the parameters (sigma only with
+// gaussian, range only with uniform) is checked here; the values themselves
+// are validated by validate_experiment_config.
+bool parse_noise(const json& noise, NoiseConfig& config, std::string& error) {
+    if (!require_object(noise, "'noise'", error)) {
+        return false;
+    }
+    static const std::vector<std::string> allowed = {"enabled", "types", "sigma", "range"};
+    if (!reject_unknown_keys(noise, allowed, error)) {
+        return false;
+    }
+
+    if (!read_optional_bool(noise, "enabled", config.enabled, error)) {
+        return false;
+    }
+
+    // Track which keys were given explicitly so that a parameter can be
+    // rejected when its noise type is not listed.
+    bool types_given = false;
+    bool sigma_given = false;
+    bool range_given = false;
+
+    auto types_it = noise.find("types");
+    if (types_it != noise.end()) {
+        if (!types_it->is_array()) {
+            error = "field 'types' must be an array of strings";
+            return false;
+        }
+        std::vector<std::string> types;
+        for (const json& entry : *types_it) {
+            if (!entry.is_string()) {
+                error = "field 'types' must be an array of strings";
+                return false;
+            }
+            types.push_back(entry.get<std::string>());
+        }
+        if (types.empty()) {
+            error = "field 'types' must not be empty";
+            return false;
+        }
+        for (const std::string& type : types) {
+            if (type != "gaussian" && type != "uniform") {
+                error = "field 'types' contains unknown noise type '" + type + "'";
+                return false;
+            }
+            if (std::count(types.begin(), types.end(), type) > 1) {
+                error = "field 'types' contains duplicate noise type '" + type + "'";
+                return false;
+            }
+        }
+        config.types = std::move(types);
+        types_given = true;
+    }
+    if (!read_optional_number(noise, "sigma", config.sigma, error)) {
+        return false;
+    }
+    sigma_given = noise.contains("sigma");
+    if (!read_optional_number(noise, "range", config.range, error)) {
+        return false;
+    }
+    range_given = noise.contains("range");
+
+    // A parameter is only meaningful for a listed noise type.
+    const bool has_gaussian =
+        std::find(config.types.begin(), config.types.end(), "gaussian") != config.types.end();
+    const bool has_uniform =
+        std::find(config.types.begin(), config.types.end(), "uniform") != config.types.end();
+    if (sigma_given && !has_gaussian) {
+        error = "field 'sigma' requires 'gaussian' in 'types'";
+        return false;
+    }
+    if (range_given && !has_uniform) {
+        error = "field 'range' requires 'uniform' in 'types'";
+        return false;
+    }
+    return true;
+}
+
+// Parse the GPS sensor section: "enabled", "period", "noise", "output".
+bool parse_gps(const json& gps, GpsSensorConfig& config, std::string& error) {
+    if (!require_object(gps, "'sensors.gps'", error)) {
+        return false;
+    }
+    static const std::vector<std::string> allowed = {"enabled", "period", "noise", "output"};
+    if (!reject_unknown_keys(gps, allowed, error)) {
+        return false;
+    }
+
+    if (!read_optional_bool(gps, "enabled", config.enabled, error)) {
+        return false;
+    }
+    if (!read_optional_number(gps, "period", config.period, error)) {
+        return false;
+    }
+
+    auto noise_it = gps.find("noise");
+    if (noise_it != gps.end() && !parse_noise(*noise_it, config.noise, error)) {
+        return false;
+    }
+    auto output_it = gps.find("output");
+    if (output_it != gps.end()
+        && !parse_output_object(*output_it, "'sensors.gps.output'", config.output, error)) {
+        return false;
+    }
+    return true;
+}
+
+bool parse_sensors(const json& sensors, ExperimentConfig& config, std::string& error) {
+    if (!require_object(sensors, "'sensors'", error)) {
+        return false;
+    }
+    static const std::vector<std::string> allowed = {"gps"};
+    if (!reject_unknown_keys(sensors, allowed, error)) {
+        return false;
+    }
+
+    auto gps_it = sensors.find("gps");
+    if (gps_it != sensors.end() && !parse_gps(*gps_it, config.sensors.gps, error)) {
         return false;
     }
     return true;
@@ -196,7 +342,7 @@ bool parse_experiment_config_json(const std::string& json_text,
         return false;
     }
 
-    static const std::vector<std::string> allowed_top = {"simulator", "output"};
+    static const std::vector<std::string> allowed_top = {"simulator", "output", "sensors"};
     if (!reject_unknown_keys(document, allowed_top, error)) {
         return false;
     }
@@ -209,6 +355,10 @@ bool parse_experiment_config_json(const std::string& json_text,
     }
     auto out_it = document.find("output");
     if (out_it != document.end() && !parse_output(*out_it, parsed, error)) {
+        return false;
+    }
+    auto sensors_it = document.find("sensors");
+    if (sensors_it != document.end() && !parse_sensors(*sensors_it, parsed, error)) {
         return false;
     }
 
@@ -258,6 +408,35 @@ bool validate_experiment_config(const ExperimentConfig& config, std::string& err
     if (!(config.simulation.duration > 0.0)) {
         error = "simulator.duration must be positive";
         return false;
+    }
+
+    // Sensor settings.
+    const GpsSensorConfig& gps = config.sensors.gps;
+    if (!std::isfinite(gps.period) || !(gps.period > 0.0)) {
+        error = "sensors.gps.period must be a positive finite number";
+        return false;
+    }
+    if (!std::isfinite(gps.noise.sigma) || !(gps.noise.sigma >= 0.0)) {
+        error = "sensors.gps.noise.sigma must be a non-negative finite number";
+        return false;
+    }
+    if (!std::isfinite(gps.noise.range) || !(gps.noise.range >= 0.0)) {
+        error = "sensors.gps.noise.range must be a non-negative finite number";
+        return false;
+    }
+    if (gps.noise.types.empty()) {
+        error = "sensors.gps.noise.types must not be empty";
+        return false;
+    }
+    for (const std::string& type : gps.noise.types) {
+        if (type != "gaussian" && type != "uniform") {
+            error = "sensors.gps.noise.types contains unknown type '" + type + "'";
+            return false;
+        }
+        if (std::count(gps.noise.types.begin(), gps.noise.types.end(), type) > 1) {
+            error = "sensors.gps.noise.types contains duplicate type '" + type + "'";
+            return false;
+        }
     }
     return true;
 }

@@ -19,6 +19,18 @@ struct TrajectoryPoint {
 // Returns true on success, false on failure (for example when the file cannot be opened).
 bool write_csv(const std::string& path, const std::vector<TrajectoryPoint>& trajectory);
 
+// A single recorded sensor observation: the simulation time and the observed
+// (x, y) position.
+struct ObservationSample {
+    double time;
+    Observation observation;
+};
+
+// Serialize GPS observations to a headered CSV file with the header
+// "time,obs_x,obs_y". An existing file at `path` is overwritten.
+// Returns true on success, false on failure (for example when the file cannot be opened).
+bool write_observation_csv(const std::string& path, const std::vector<ObservationSample>& samples);
+
 }
 
 #endif

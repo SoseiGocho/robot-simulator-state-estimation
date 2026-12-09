@@ -3,6 +3,8 @@
 
 #include <Eigen/Dense>
 #include <cstdint>
+#include <string>
+#include <vector>
 
 namespace robot_simulator_state_estimation {
 
@@ -17,6 +19,17 @@ struct SimulationConfig {
     double dt = 0.01;
     double duration = 10.0;
     std::uint32_t seed = 42;
+};
+
+// Observation-noise settings for a sensor. `types` lists the noise
+// components to sum, in order; the parameters of each component are read
+// from the matching field (`sigma` for "gaussian", `range` for "uniform").
+// See noise_model.hpp for the meaning of the parameters.
+struct NoiseConfig {
+    bool enabled = true;
+    std::vector<std::string> types = {"gaussian"};
+    double sigma = 0.1;  // per-axis standard deviation [m] (gaussian)
+    double range = 0.2;  // half-width [m] (uniform)
 };
 
 }

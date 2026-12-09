@@ -1,9 +1,0 @@
-[project]
-name = "robot-simulator-plotting"
-version = "0.1.0"
-description = "Plot the trajectory recorded by the robot simulator CSV output"
-readme = "README.md"
-requires-python = ">=3.10"
-dependencies = [
-    "matplotlib>=3.8",
-]

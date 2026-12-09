@@ -2,7 +2,7 @@
 
 ## プロジェクト
 2D移動ロボットのシミュレーターと、その中で動作するデータ同化状態推定器を比較・評価するソフトウェア。
-現在はC++コア（シミュレーター・CLI）と、軌跡の可視化用Pythonツールが実装済み。以降の目標（未実装）：状態推定器のPythonインターフェース、リアルタイム描画WebUI、DNNによる非線形モデル近似、SQLiteによる実験データの蓄積・統計分析。
+現在はC++コア（シミュレーター・CLI・GPSセンサシミュレーション）と、軌跡の可視化用Pythonツールが実装済み。GPS位置センサは観測間隔・ノイズ（ガウス／一様、組み合わせ可）・出力有無を設定可能で、観測値は専用CSVに記録される。以降の目標（未実装）：状態推定器のPythonインターフェース、リアルタイム描画WebUI、DNNによる非線形モデル近似、SQLiteによる実験データの蓄積・統計分析。
 
 ## ビルド & テスト
 CMake 3.21 必須。必ずPresetを使う（`CMAKE_BUILD_TYPE` を手動で指定しない）。
@@ -20,21 +20,21 @@ Release は `debug` を `release` に読み替える。
 
 ## 重要な制約・ハマりどころ
 - **`third_party/eigen`、`third_party/nlohmann_json`、`third_party/googletest` は git submodule**。チェックアウト済みの場合でも新規クローン時は `git submodule update --init` が必要。未初期化ままだと構成が失敗する。CI の checkout にも `submodules: recursive` が必要（既に対応済み）。
-- 実験設定は JSON ファイル（CLI の `--config`）で与えられる。スキーマと既定値は `include/robot_simulator_state_estimation/config.hpp` のコメントが正。CLI フラグは設定ファイルの値を上書きする。未知のキーはエラーで拒否する。
+- 実験設定は JSON ファイル（CLI の `--config`）で与えられる。スキーマと既定値は `include/robot_simulator_state_estimation/config.hpp` のコメントが正。CLI フラグは設定ファイルの値を上書きする。未知のキーはエラーで拒否する。`sensors.gps` セクションで GPS センサ（ON/OFF、観測間隔、ノイズの種類・パラメータ、出力）を設定する。
 - テストは Google Test（`third_party/googletest` submodule、v1.18.0）を使う。各テスト実行ファイルは `GTest::gtest_main` をリンクし、`TEST()` マクロで書く。`add_test` は実行ファイル1つにつき1件登録する既存形式を維持する。
 - C++20 のみ。`CMAKE_CXX_EXTENSIONS OFF`（`-std=gnu++20` ではない）。
 - パブリックヘッダは `include/robot_simulator_state_estimation/` 配下。`library/` はこの include を PUBLIC で取り込む。
-- **各ディレクトリはホワイトリスト方式の `.gitignore`**（`*` + `!/ファイル名`）を使う。`include/`、`library/`、`source/`、`test/`、`python/` 等に新規ファイルを追加した際は、そのディレクトリの `.gitignore` に `!/ファイル名` を追記しないと git に黙って無視される。ファイル削除時は対応するホワイトリスト記述も削除する。
+- **各ディレクトリはホワイトリスト方式の `.gitignore`**（`*` + `!/ファイル名`）を使う。`include/`、`library/`、`source/`、`test/`、`script/` 等に新規ファイルを追加した際は、そのディレクトリの `.gitignore` に `!/ファイル名` を追記しないと git に黙って無視される。ファイル削除時は対応するホワイトリスト記述も削除する。
 
 ## 構造（所有権・エントリポイント）
 - `include/` — パブリックヘッダ（ライブラリ・実行ファイル双方が依存）。
 - `library/` — `robot_simulator_state_estimation_lib`（静的/共有ライブラリ）。コア実装を置く。
 - `source/` — CLI実行ファイル `robot_simulator_state_estimation`（`main.cpp`）。
-- `test/` — テスト（現状 `test_eigen_smoke`、`test_csv_writer`、`test_config`、`test_simulator`）。
-- `python/` — 軌跡のプロット用Pythonツール（matplotlib。環境管理は`uv`）。`plot_trajectory.py`。
+- `test/` — テスト（現状 `test_eigen_smoke`、`test_csv_writer`、`test_config`、`test_simulator`、`test_gps_sensor`、`test_noise_model`、`test_observation_schedule`）。
+- `script/` — 補助スクリプト（matplotlib。環境管理は`uv`）。`plot_trajectory.py`（軌跡プロット）、`run_experiment.py`（実験タスクランナー）。
 - `third_party/` — Eigen3、nlohmann/json、GoogleTest（いずれも submodule）。コア以外の実装は置かない。
 - `.github/` — CIワークフロー（`workflows/ci.yml`）。
 
 ## 追加が期待される今後の方針（未実装・未検証）
 WebUI・DNN・SQLite は計画段階。実装が始まるまで本ファイルには書かない。
-Pythonツール（軌跡可視化）は実装済み（`python/README.md`参照）。他言語の実装開始時に、各言語のビルド/テストコマンドと配置場所をここに追記する。
+Pythonツール（軌跡可視化・実験タスクランナー）は実装済み（`script/README.md`参照）。他言語の実装開始時に、各言語のビルド/テストコマンドと配置場所をここに追記する。

@@ -13,6 +13,22 @@ struct OutputConfig {
     std::string path = "output.csv";
 };
 
+// Settings for the GPS position sensor. `period` is the sampling period [s]:
+// an observation is taken at the first step at or after each period boundary,
+// so a period at or below `dt` observes at every step.
+struct GpsSensorConfig {
+    bool enabled = true;
+    double period = 0.1;
+    NoiseConfig noise;
+    OutputConfig output{true, "gps.csv"};
+};
+
+// All sensor settings, grouped by sensor type. More sensor types (e.g. IMU,
+// encoders) will be added here as siblings of `gps`.
+struct SensorsConfig {
+    GpsSensorConfig gps;
+};
+
 // All settings for a single experiment run.
 // The JSON schema is documented next to parse_experiment_config_json().
 // Note: Eigen vectors are not zero-initialized by default, so the defaults
@@ -22,6 +38,7 @@ struct ExperimentConfig {
     Control control{1.0, 0.2};                                     // (v, w)
     State initial_state = State::Zero();                           // (x, y, theta)
     OutputConfig output;
+    SensorsConfig sensors;
 };
 
 // Parse an experiment configuration from the text of a JSON document.
@@ -39,6 +56,22 @@ struct ExperimentConfig {
 //   "output": {
 //     "format": "csv",        // "csv" or "none"
 //     "path": "output.csv"
+//   },
+//   "sensors": {
+//     "gps": {
+//       "enabled": true,      // simulate the GPS position sensor
+//       "period": 0.1,        // observation period [s] (must be > 0)
+//       "noise": {
+//         "enabled": true,    // add observation noise
+//         "types": ["gaussian"],  // "gaussian" and/or "uniform", no duplicates
+//         "sigma": 0.1,       // per-axis std [m] (gaussian; must be >= 0)
+//         "range": 0.2        // half-width [m] (uniform; must be >= 0)
+//       },
+//       "output": {
+//         "format": "csv",    // "csv" or "none" (log observations or not)
+//         "path": "gps.csv"
+//       }
+//     }
 //   }
 // }
 //
