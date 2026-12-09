@@ -113,7 +113,7 @@ Release は `debug` を `release` に読み替えてください。
 
 ## プロットの利用
 
-CSV で出力した軌跡を Python で可視化できます。詳細は [`python/README.md`](./python/README.md) を参照してください。
+CSV で出力した軌跡を Python で可視化できます。詳細は [`script/README.md`](./script/README.md) を参照してください。
 
 ## 構造
 
@@ -123,7 +123,7 @@ CSV で出力した軌跡を Python で可視化できます。詳細は [`pytho
 | `library/` | `robot_simulator_state_estimation_lib`（コア実装） |
 | `source/` | CLI 実行ファイル `robot_simulator_state_estimation`（`main.cpp`） |
 | `test/` | テスト（Google Test）：`test_eigen_smoke`、`test_csv_writer`、`test_config`、`test_simulator`、`test_gps_sensor`、`test_noise_model`、`test_observation_schedule` |
-| `python/` | 軌跡のプロット用 Python ツール |
+| `script/` | 補助スクリプト（軌跡プロット、実験タスクランナー） |
 | `third_party/` | Eigen3、nlohmann/json、GoogleTest（git submodule） |
 
 ## License

@@ -1,0 +1,9 @@
+[project]
+name = "robot-simulator-scripts"
+version = "0.2.0"
+description = "Helper scripts for the robot simulator (trajectory plotting, experiment task runner)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "matplotlib>=3.8",
+]
