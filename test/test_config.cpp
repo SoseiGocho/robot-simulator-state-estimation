@@ -291,6 +291,57 @@ TEST(ExperimentConfigTest, MismatchedNoiseParamsRejected) {
         << error;
 }
 
+// --- NoiseParamConsistency ---
+
+// The shared consistency check accepts every given parameter whose type is
+// listed in types.
+TEST(NoiseParamConsistencyTest, AcceptsGivensWithMatchingTypes) {
+    rsse::NoiseConfig noise;
+    noise.types = {"gaussian", "uniform", "spike"};
+    const rsse::NoiseParamGivens given{true, true, true, true};
+    std::string error;
+    EXPECT_TRUE(rsse::check_noise_param_consistency(noise, given, error)) << error;
+}
+
+// Each given parameter is rejected when its type is not listed, with the
+// exact parse-time error message (single source of truth).
+TEST(NoiseParamConsistencyTest, RejectsMismatchedGivens) {
+    rsse::NoiseConfig noise;
+    std::string error;
+
+    noise.types = {"uniform"};
+    EXPECT_FALSE(rsse::check_noise_param_consistency(
+        noise, rsse::NoiseParamGivens{true, false, false, false}, error));
+    EXPECT_EQ(error, "field 'sigma' requires 'gaussian' in 'types'");
+
+    noise.types = {"gaussian"};
+    error.clear();
+    EXPECT_FALSE(rsse::check_noise_param_consistency(
+        noise, rsse::NoiseParamGivens{false, true, false, false}, error));
+    EXPECT_EQ(error, "field 'range' requires 'uniform' in 'types'");
+
+    noise.types = {"gaussian"};
+    error.clear();
+    EXPECT_FALSE(rsse::check_noise_param_consistency(
+        noise, rsse::NoiseParamGivens{false, false, true, false}, error));
+    EXPECT_EQ(error, "field 'spike_probability' requires 'spike' in 'types'");
+
+    error.clear();
+    EXPECT_FALSE(rsse::check_noise_param_consistency(
+        noise, rsse::NoiseParamGivens{false, false, false, true}, error));
+    EXPECT_EQ(error, "field 'spike_sigma' requires 'spike' in 'types'");
+}
+
+// Parameters that were not explicitly given are ignored even when their type
+// is not listed: default values coexist with any types list.
+TEST(NoiseParamConsistencyTest, IgnoresUngivenParameters) {
+    rsse::NoiseConfig noise;  // defaults: sigma=0.1, range=0.2, spike 0.05/1.0
+    noise.types = {"uniform"};
+    const rsse::NoiseParamGivens given;  // all false
+    std::string error;
+    EXPECT_TRUE(rsse::check_noise_param_consistency(noise, given, error)) << error;
+}
+
 // Spike noise configuration: types lists "spike" and the parameters are read.
 TEST(ExperimentConfigTest, SpikeNoiseConfiguration) {
     rsse::ExperimentConfig config;

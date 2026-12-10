@@ -335,6 +335,18 @@ int main(int argc, char** argv) {
     }
 
     {
+        const rsse::NoiseParamGivens noise_given{opt_gps_noise_sigma.has_value(),
+                                                 opt_gps_noise_range.has_value(),
+                                                 opt_gps_noise_spike_probability.has_value(),
+                                                 opt_gps_noise_spike_sigma.has_value()};
+        std::string error;
+        if (!rsse::check_noise_param_consistency(config.sensors.gps.noise, noise_given, error)) {
+            std::cerr << "Error: " << error << '\n';
+            return 1;
+        }
+    }
+
+    {
         std::string error;
         if (!rsse::validate_experiment_config(config, error)) {
             std::cerr << "Error: " << error << '\n';
