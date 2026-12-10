@@ -98,6 +98,51 @@ private:
     double range_;
 };
 
+// Bernoulli-Gaussian (impulse) noise: each axis independently receives a
+// perturbation drawn from N(0, sigma^2) with probability `probability`, and
+// nothing otherwise. This models occasional large outliers (e.g. GPS
+// multipath spikes) on top of the background noise. A probability of 0 or a
+// sigma of 0 leaves the observation unchanged and draws no randomness.
+class SpikeNoise final : public NoiseModel {
+public:
+    // `probability` is the per-axis, per-observation spike probability and
+    // must be in [0, 1]; `sigma` is the standard deviation of the spike
+    // amplitude [m] and must be non-negative. Throws std::invalid_argument
+    // otherwise (NaN included).
+    SpikeNoise(double probability, double sigma) : p_(probability), sigma_(sigma) {
+        if (!(probability >= 0.0 && probability <= 1.0)) {
+            throw std::invalid_argument("SpikeNoise: probability must be in [0, 1]");
+        }
+        if (!(sigma >= 0.0)) {
+            throw std::invalid_argument("SpikeNoise: sigma must be non-negative");
+        }
+    }
+
+    Observation apply(const Observation& clean, std::mt19937& rng) const override {
+        if (p_ == 0.0 || sigma_ == 0.0) {
+            return clean;
+        }
+        // std::normal_distribution requires a positive standard deviation,
+        // so it is only constructed when sigma > 0.
+        std::bernoulli_distribution coin(p_);
+        std::normal_distribution<double> dist(0.0, sigma_);
+        Observation noisy = clean;
+        if (coin(rng)) noisy[0] += dist(rng);
+        if (coin(rng)) noisy[1] += dist(rng);
+        return noisy;
+    }
+
+    Eigen::Matrix2d covariance() const override {
+        // A sample is exactly 0 with probability 1 - p and N(0, sigma^2)
+        // otherwise, so the per-axis second moment is p * sigma^2.
+        return p_ * sigma_ * sigma_ * Eigen::Matrix2d::Identity();
+    }
+
+private:
+    double p_;
+    double sigma_;
+};
+
 // Sums the perturbations of several noise models by applying them in order.
 // The covariance of the composite is the sum of the component covariances
 // (valid because the components are independent). The listed order fixes the
@@ -138,7 +183,8 @@ private:
 // summed in listed order. A single type yields that component directly;
 // several types yield a CompositeNoise. Throws std::invalid_argument if
 // `types` is empty, contains an unknown type, or a component parameter
-// (sigma / range) is negative or NaN.
+// (sigma / range / spike_probability / spike_sigma) is out of its valid
+// range or NaN.
 inline std::unique_ptr<NoiseModel> create_noise_model(const NoiseConfig& config) {
     if (config.types.empty()) {
         throw std::invalid_argument("create_noise_model: at least one noise type is required");
@@ -149,6 +195,9 @@ inline std::unique_ptr<NoiseModel> create_noise_model(const NoiseConfig& config)
             components.push_back(std::make_unique<GaussianNoise>(config.sigma));
         } else if (type == "uniform") {
             components.push_back(std::make_unique<UniformNoise>(config.range));
+        } else if (type == "spike") {
+            components.push_back(
+                std::make_unique<SpikeNoise>(config.spike_probability, config.spike_sigma));
         } else {
             throw std::invalid_argument("create_noise_model: unknown noise type '" + type + "'");
         }

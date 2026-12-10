@@ -334,6 +334,166 @@ TEST(UniformNoiseTest, InvalidRangeThrows) {
                  std::invalid_argument);
 }
 
+// --- SpikeNoise ---
+
+// p=0 leaves the observation unchanged and draws no randomness.
+TEST(SpikeNoiseTest, ZeroProbabilityReturnsCleanObservation) {
+    rsse::SpikeNoise noise(0.0, 2.0);
+    std::mt19937 rng_a(kSeed);
+    std::mt19937 rng_b(kSeed);
+    const rsse::Observation clean{3.5, -2.25};
+
+    const rsse::Observation obs = noise.apply(clean, rng_a);
+    EXPECT_DOUBLE_EQ(obs[0], 3.5);
+    EXPECT_DOUBLE_EQ(obs[1], -2.25);
+    // No randomness was consumed: rng_a still produces the same stream as a
+    // fresh rng_b.
+    std::normal_distribution<double> dist_a(0.0, 1.0);
+    std::normal_distribution<double> dist_b(0.0, 1.0);
+    EXPECT_DOUBLE_EQ(dist_a(rng_a), dist_b(rng_b));
+}
+
+// A sigma of 0 leaves the observation unchanged.
+TEST(SpikeNoiseTest, ZeroSigmaReturnsCleanObservation) {
+    rsse::SpikeNoise noise(0.5, 0.0);
+    std::mt19937 rng(kSeed);
+    const rsse::Observation clean{3.5, -2.25};
+
+    const rsse::Observation obs = noise.apply(clean, rng);
+
+    EXPECT_DOUBLE_EQ(obs[0], 3.5);
+    EXPECT_DOUBLE_EQ(obs[1], -2.25);
+}
+
+// Two RNGs with the same seed produce identical noise sequences.
+TEST(SpikeNoiseTest, SameSeedProducesIdenticalSequence) {
+    rsse::SpikeNoise noise(0.1, 2.0);
+    std::mt19937 rng_a(kSeed);
+    std::mt19937 rng_b(kSeed);
+    const rsse::Observation clean{0.0, 0.0};
+
+    for (int i = 0; i < 10; ++i) {
+        const rsse::Observation obs_a = noise.apply(clean, rng_a);
+        const rsse::Observation obs_b = noise.apply(clean, rng_b);
+        EXPECT_TRUE(obs_a.isApprox(obs_b, kTol));
+    }
+}
+
+// Different seeds produce different observations.
+TEST(SpikeNoiseTest, DifferentSeedsProduceDifferentObservations) {
+    rsse::SpikeNoise noise(0.5, 2.0);
+    std::mt19937 rng_a(1u);
+    std::mt19937 rng_b(2u);
+    const rsse::Observation clean{0.0, 0.0};
+
+    bool any_differs = false;
+    for (int i = 0; i < 10 && !any_differs; ++i) {
+        const rsse::Observation obs_a = noise.apply(clean, rng_a);
+        const rsse::Observation obs_b = noise.apply(clean, rng_b);
+        if (!obs_a.isApprox(obs_b, kTol)) {
+            any_differs = true;
+        }
+    }
+    EXPECT_TRUE(any_differs);
+}
+
+// A sample that does not spike contributes exactly 0, so the fraction of
+// non-zero errors matches the spike probability.
+TEST(SpikeNoiseTest, SpikeRateMatchesProbability) {
+    constexpr double kP = 0.1;
+    rsse::SpikeNoise noise(kP, 2.0);
+    std::mt19937 rng(kSeed);
+    const rsse::Observation clean{0.0, 0.0};
+
+    int spiked = 0;
+    for (int i = 0; i < kSamples; ++i) {
+        if (noise.apply(clean, rng)[0] != 0.0) {
+            ++spiked;
+        }
+    }
+
+    // Standard error of the rate is sqrt(p(1-p)/N) ~ 0.003; allow 0.02.
+    EXPECT_NEAR(static_cast<double>(spiked) / kSamples, kP, 0.02);
+}
+
+// The spiked samples are Gaussian: their standard deviation matches sigma.
+TEST(SpikeNoiseTest, SpikedSamplesMatchSigma) {
+    constexpr double kSigma = 2.0;
+    rsse::SpikeNoise noise(0.5, kSigma);
+    std::mt19937 rng(kSeed);
+    const rsse::Observation clean{0.0, 0.0};
+
+    std::vector<double> errors;
+    for (int i = 0; i < kSamples; ++i) {
+        const rsse::Observation obs = noise.apply(clean, rng);
+        if (obs[0] != 0.0) {
+            errors.push_back(obs[0]);
+        }
+        if (obs[1] != 0.0) {
+            errors.push_back(obs[1]);
+        }
+    }
+
+    EXPECT_NEAR(sample_stddev(errors), kSigma, 0.1 * kSigma);
+}
+
+// The overall variance matches p * sigma^2.
+TEST(SpikeNoiseTest, VarianceMatchesTheory) {
+    constexpr double kP = 0.1;
+    constexpr double kSigma = 2.0;
+    rsse::SpikeNoise noise(kP, kSigma);
+    std::mt19937 rng(kSeed);
+    const rsse::Observation clean{0.0, 0.0};
+
+    std::vector<double> xs;
+    xs.reserve(kSamples);
+    for (int i = 0; i < kSamples; ++i) {
+        xs.push_back(noise.apply(clean, rng)[0]);
+    }
+
+    const double sample_std = sample_stddev(xs);
+    EXPECT_NEAR(sample_std * sample_std, kP * kSigma * kSigma, 0.1);
+}
+
+// With p=1 every sample spikes (is never exactly zero).
+TEST(SpikeNoiseTest, AllSamplesSpikeWhenProbabilityIsOne) {
+    rsse::SpikeNoise noise(1.0, 2.0);
+    std::mt19937 rng(kSeed);
+    const rsse::Observation clean{0.0, 0.0};
+
+    for (int i = 0; i < kSamples; ++i) {
+        const rsse::Observation obs = noise.apply(clean, rng);
+        EXPECT_NE(obs[0], 0.0);
+        EXPECT_NE(obs[1], 0.0);
+    }
+}
+
+// The covariance is p * sigma^2 times the identity matrix.
+TEST(SpikeNoiseTest, CovarianceIsProbabilityTimesSigmaSquaredIdentity) {
+    constexpr double kP = 0.1;
+    constexpr double kSigma = 2.0;
+    rsse::SpikeNoise noise(kP, kSigma);
+
+    const Eigen::Matrix2d expected = kP * kSigma * kSigma * Eigen::Matrix2d::Identity();
+
+    EXPECT_TRUE(noise.covariance().isApprox(expected, kTol));
+}
+
+// A probability outside [0, 1] is a programming error and is rejected.
+TEST(SpikeNoiseTest, InvalidProbabilityThrows) {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(rsse::SpikeNoise(-0.1, 1.0), std::invalid_argument);
+    EXPECT_THROW(rsse::SpikeNoise(1.5, 1.0), std::invalid_argument);
+    EXPECT_THROW(rsse::SpikeNoise(nan, 1.0), std::invalid_argument);
+}
+
+// A negative or NaN sigma is a programming error and is rejected.
+TEST(SpikeNoiseTest, InvalidSigmaThrows) {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(rsse::SpikeNoise(0.5, -0.1), std::invalid_argument);
+    EXPECT_THROW(rsse::SpikeNoise(0.5, nan), std::invalid_argument);
+}
+
 // --- CompositeNoise ---
 
 // The covariance is the sum of the component covariances.
@@ -481,5 +641,48 @@ TEST(NoiseModelFactoryTest, NegativeSigmaThrows) {
     rsse::NoiseConfig config;
     config.types = {"gaussian"};
     config.sigma = -0.1;
+    EXPECT_THROW(rsse::create_noise_model(config), std::invalid_argument);
+}
+
+// A spike-only config produces spike noise (same seed -> same output).
+TEST(NoiseModelFactoryTest, SpikeOnlyMatchesSpikeNoise) {
+    rsse::NoiseConfig config;
+    config.types = {"spike"};
+    config.spike_probability = 0.1;
+    config.spike_sigma = 2.0;
+    const std::unique_ptr<rsse::NoiseModel> model = rsse::create_noise_model(config);
+
+    rsse::SpikeNoise reference(0.1, 2.0);
+    std::mt19937 rng_model(kSeed);
+    std::mt19937 rng_reference(kSeed);
+    const rsse::Observation clean{0.0, 0.0};
+    EXPECT_TRUE(model->apply(clean, rng_model).isApprox(reference.apply(clean, rng_reference), kTol));
+}
+
+// Combined gaussian+spike types apply the components in listed order
+// (gaussian first), which fixes the RNG consumption order.
+TEST(NoiseModelFactoryTest, CombinedGaussianSpikeAppliesInListedOrder) {
+    rsse::NoiseConfig config;
+    config.types = {"gaussian", "spike"};
+    config.sigma = 0.5;
+    config.spike_probability = 0.1;
+    config.spike_sigma = 2.0;
+    const std::unique_ptr<rsse::NoiseModel> model = rsse::create_noise_model(config);
+
+    rsse::GaussianNoise gaussian(0.5);
+    rsse::SpikeNoise spike(0.1, 2.0);
+    std::mt19937 rng_model(kSeed);
+    std::mt19937 rng_reference(kSeed);
+    const rsse::Observation clean{0.0, 0.0};
+    rsse::Observation expected = gaussian.apply(clean, rng_reference);
+    expected = spike.apply(expected, rng_reference);
+    EXPECT_TRUE(model->apply(clean, rng_model).isApprox(expected, kTol));
+}
+
+// A negative spike parameter is rejected (propagated from the component).
+TEST(NoiseModelFactoryTest, NegativeSpikeSigmaThrows) {
+    rsse::NoiseConfig config;
+    config.types = {"spike"};
+    config.spike_sigma = -0.1;
     EXPECT_THROW(rsse::create_noise_model(config), std::invalid_argument);
 }
