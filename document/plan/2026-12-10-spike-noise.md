@@ -98,7 +98,7 @@
   - `NoiseConfig` に `double spike_probability = 0.05;` と `double spike_sigma = 1.0;`
   - `create_noise_model` が `types` の `"spike"` を受理する
 
-- [ ] **Step 1: 失敗するテストを書く**
+- [x] **Step 1: 失敗するテストを書く**
 
 `test/test_noise_model.cpp` に `// --- SpikeNoise ---` 節を追加する（既存の Gaussian/Uniform 節と同じスタイル）。
 
@@ -139,12 +139,12 @@ TEST(SpikeNoiseTest, ZeroProbabilityReturnsCleanObservation) {
 - `CombinedGaussianSpikeAppliesInListedOrder` — types ["gaussian", "spike"] が手動順次適用と一致（RNG 消費順序の固定）
 - `NegativeSpikeSigmaThrows` — コンポーネントからの伝播
 
-- [ ] **Step 2: ビルドして RED を確認する**
+- [x] **Step 2: ビルドして RED を確認する**
 
 Run: `cmake --build --preset debug --parallel --target test_noise_model && ctest --preset debug -R test_noise_model`
 Expected: コンパイルエラー（`SpikeNoise` 未定義シンボル）— valid な RED
 
-- [ ] **Step 3: 実装する**
+- [x] **Step 3: 実装する**
 
 `type.hpp` の `NoiseConfig` に追加（コメントも更新。既存フィールドのコメントスタイルに合わせる）:
 
@@ -172,12 +172,12 @@ Expected: コンパイルエラー（`SpikeNoise` 未定義シンボル）— va
 
 `create_noise_model` に分岐を追加: `type == "spike"` → `std::make_unique<SpikeNoise>(config.spike_probability, config.spike_sigma)`。関数の doc comment（未知タイプ・パラメータ検証の説明）も更新する。
 
-- [ ] **Step 4: ビルドして GREEN を確認する**
+- [x] **Step 4: ビルドして GREEN を確認する**
 
 Run: `cmake --build --preset debug --parallel --target test_noise_model && ctest --preset debug -R test_noise_model`
 Expected: PASS
 
-- [ ] **Step 5: コミットする**
+- [x] **Step 5: コミットする**
 
 ```bash
 git add include/robot_simulator_state_estimation/type.hpp include/robot_simulator_state_estimation/noise_model.hpp test/test_noise_model.cpp
@@ -195,7 +195,7 @@ git commit -m "feat: Add Bernoulli-Gaussian spike noise model"
 - Consumes: `NoiseConfig::spike_probability` / `spike_sigma`（Task 1）
 - Produces: JSON キー `sensors.gps.noise.spike_probability` / `spike_sigma` の受理、`types` での `"spike"`
 
-- [ ] **Step 1: 失敗するテストを書く**
+- [x] **Step 1: 失敗するテストを書く**
 
 `test/test_config.cpp` に追加:
 
@@ -272,12 +272,12 @@ TEST(ExperimentConfigTest, SpikeValidation) {
 
 既存テストの拡張: `UnknownSensorKeysRejected` に `"spike_prob"`（typo）のケースを 1 行追加し、未知キー拒否が新キー追加後も効いていることを固定する。
 
-- [ ] **Step 2: ビルドして RED を確認する**
+- [x] **Step 2: ビルドして RED を確認する**
 
 Run: `cmake --build --preset debug --parallel --target test_config && ctest --preset debug -R test_config`
 Expected: FAIL（新キーは未知キーとして拒否され、`"spike"` は未知ノイズタイプとして拒否される）
 
-- [ ] **Step 3: 実装する**
+- [x] **Step 3: 実装する**
 
 `library/config.cpp` の `parse_noise`:
 - `allowed` に `"spike_probability"`, `"spike_sigma"` を追加
@@ -292,12 +292,12 @@ Expected: FAIL（新キーは未知キーとして拒否され、`"spike"` は�
 
 `config.hpp` のスキーマコメント: noise 節に 2 キーを追加し、`types` の説明に `"spike"` を記載（既存コメントの書式に合わせる）。
 
-- [ ] **Step 4: ビルドして GREEN を確認する**
+- [x] **Step 4: ビルドして GREEN を確認する**
 
 Run: `cmake --build --preset debug --parallel --target test_config && ctest --preset debug -R test_config`
 Expected: PASS
 
-- [ ] **Step 5: コミットする**
+- [x] **Step 5: コミットする**
 
 ```bash
 git add library/config.cpp include/robot_simulator_state_estimation/config.hpp test/test_config.cpp
@@ -315,7 +315,7 @@ git commit -m "feat: Add spike noise keys to experiment config schema"
 
 CLI に自動テストはない（main.cpp のテスト実行ファイルなし）ため、手動検証する。
 
-- [ ] **Step 1: 実装する**
+- [x] **Step 1: 実装する**
 
 既存の `--gps-noise-sigma` / `--gps-noise-range` と同じパターンで:
 - `std::optional<double> opt_gps_noise_spike_probability;` / `opt_gps_noise_spike_sigma` を宣言
@@ -323,12 +323,12 @@ CLI に自動テストはない（main.cpp のテスト実行ファイルなし�
 - マージ節（sigma/range のマージの直後、`validate_experiment_config` の呼び出しより前）で `config.sensors.gps.noise` に反映
 - ヘルプテキスト: 2 フラグの行を追加し、`--gps-noise-type` の説明を `(gaussian, uniform, spike; default gaussian)` に更新
 
-- [ ] **Step 2: ビルドする**
+- [x] **Step 2: ビルドする**
 
 Run: `cmake --build --preset debug --parallel`
 Expected: 成功
 
-- [ ] **Step 3: 手動検証する**
+- [x] **Step 3: 手動検証する**
 
 ```bash
 # スパイクあり: gps.csv の行の約 10% に軌道から大きく外れた値が現れること
@@ -339,7 +339,7 @@ Expected: 成功
 ./build/debug/robot_simulator_state_estimation --gps-noise-spike-probability 1.5 --out none
 ```
 
-- [ ] **Step 4: コミットする**
+- [x] **Step 4: コミットする**
 
 ```bash
 git add source/main.cpp
