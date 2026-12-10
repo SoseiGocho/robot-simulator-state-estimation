@@ -74,7 +74,7 @@ CLI フローは単一のゲートを持つ: 全フラグの解析 → config �
   - `struct NoiseParamGivens { bool sigma = false; bool range = false; bool spike_probability = false; bool spike_sigma = false; };`（config.hpp）
   - `bool check_noise_param_consistency(const NoiseConfig& config, const NoiseParamGivens& given, std::string& error);`（config.hpp 宣言 / config.cpp 実装）
 
-- [ ] **Step 1: 失敗するテストを書く**
+- [x] **Step 1: 失敗するテストを書く**
 
 `test/test_config.cpp` の `MismatchedNoiseParamsRejected` の直後（test_config.cpp:292 の `}` の後）に新節を追加する:
 
@@ -131,12 +131,14 @@ TEST(NoiseParamConsistencyTest, IgnoresUngivenParameters) {
 }
 ```
 
-- [ ] **Step 2: ビルドして RED を確認する**
+> **実装時の修正（2026-12-10）:** 上記 `RejectsMismatchedGivens` の case 1–2 は、required な型（case 1: sigma に `gaussian`、case 2: range に `uniform`）を `types` に含めたまま拒否を期待しており、テスト自身のコメント「rejected when its type is not listed」と設計決定 1（`parse_noise` と同一ルール）に矛盾していた。実装では case 1 を `types = {"uniform"}`、case 2 を `types = {"gaussian"}` に修正してあり（既存 `MismatchedNoiseParamsRejected` のパターンを反映）、リポジトリのテストが正。共有関数の実装自体は計画通りで不変。
+
+- [x] **Step 2: ビルドして RED を確認する**
 
 Run: `cmake --build --preset debug --parallel --target test_config && ctest --preset debug -R test_config`
 Expected: コンパイルエラー（`check_noise_param_consistency` / `NoiseParamGivens` が未定義シンボル）— valid な RED
 
-- [ ] **Step 3: 実装する**
+- [x] **Step 3: 実装する**
 
 `config.hpp` に追加（`validate_experiment_config` 宣言の後、namespace の閉じ括弧の前）:
 
@@ -178,12 +180,12 @@ bool check_noise_param_consistency(const NoiseConfig& config,
 - デッド変数 `types_given` を削除する（library/config.cpp:226 の宣言と :261 の代入）。
 - `parse_noise` の関数ヘッダコメント（library/config.cpp:204-209）を、整合性チェックが `check_noise_param_consistency` に委譲される旨に更新する。
 
-- [ ] **Step 4: ビルドして GREEN を確認する**
+- [x] **Step 4: ビルドして GREEN を確認する**
 
 Run: `cmake --build --preset debug --parallel && ctest --preset debug`
 Expected: PASS（新規 3 テスト + 既存 `MismatchedNoiseParamsRejected` / `SpikeParamsRequireSpikeType` が引き続き合格 = リファクタリングのガード）
 
-- [ ] **Step 5: コミットする**
+- [x] **Step 5: コミットする**
 
 ```bash
 git add include/robot_simulator_state_estimation/config.hpp library/config.cpp test/test_config.cpp
@@ -200,7 +202,7 @@ git commit -m "[add] Add shared noise parameter consistency check"
 
 CLI に自動テストはない（main.cpp のテスト実行ファイルなし）ため、手動検証する。
 
-- [ ] **Step 1: 実装する**
+- [x] **Step 1: 実装する**
 
 `source/main.cpp` のマージ節の最後のマージ（`opt_gps_output_path`、main.cpp:333-335）の直後・`validate_experiment_config` のブロック（main.cpp:337-343）の直前に、スコープ付きブロックを挿入する:
 
@@ -218,12 +220,12 @@ CLI に自動テストはない（main.cpp のテスト実行ファイルなし�
     }
 ```
 
-- [ ] **Step 2: ビルドする**
+- [x] **Step 2: ビルドする**
 
 Run: `cmake --build --preset debug --parallel`
 Expected: 成功
 
-- [ ] **Step 3: 手動検証する**
+- [x] **Step 3: 手動検証する**
 
 リポジトリを汚さないよう一時ディレクトリ（例: `/tmp/opencode`）で実行する:
 
@@ -243,7 +245,7 @@ $B --gps-noise-type uniform --out none
 $B --config spike.json --gps-noise-type gaussian --out none
 ```
 
-- [ ] **Step 4: コミットする**
+- [x] **Step 4: コミットする**
 
 ```bash
 git add source/main.cpp
