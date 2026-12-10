@@ -203,9 +203,8 @@ bool parse_output(const json& out, ExperimentConfig& config, std::string& error)
 
 // Parse the noise section of a sensor: "enabled", "types", "sigma", "range",
 // "spike_probability", "spike_sigma".
-// The consistency between `types` and the parameters (sigma only with
-// gaussian, range only with uniform, spike parameters only with spike) is
-// checked here; the values themselves are validated by
+// The consistency between `types` and the parameters is delegated to
+// check_noise_param_consistency; the values themselves are validated by
 // validate_experiment_config.
 bool parse_noise(const json& noise, NoiseConfig& config, std::string& error) {
     if (!require_object(noise, "'noise'", error)) {
@@ -223,7 +222,6 @@ bool parse_noise(const json& noise, NoiseConfig& config, std::string& error) {
 
     // Track which keys were given explicitly so that a parameter can be
     // rejected when its noise type is not listed.
-    bool types_given = false;
     bool sigma_given = false;
     bool range_given = false;
     bool spike_probability_given = false;
@@ -258,7 +256,6 @@ bool parse_noise(const json& noise, NoiseConfig& config, std::string& error) {
             }
         }
         config.types = std::move(types);
-        types_given = true;
     }
     if (!read_optional_number(noise, "sigma", config.sigma, error)) {
         return false;
@@ -277,27 +274,9 @@ bool parse_noise(const json& noise, NoiseConfig& config, std::string& error) {
     }
     spike_sigma_given = noise.contains("spike_sigma");
 
-    // A parameter is only meaningful for a listed noise type.
-    const bool has_gaussian =
-        std::find(config.types.begin(), config.types.end(), "gaussian") != config.types.end();
-    const bool has_uniform =
-        std::find(config.types.begin(), config.types.end(), "uniform") != config.types.end();
-    const bool has_spike =
-        std::find(config.types.begin(), config.types.end(), "spike") != config.types.end();
-    if (sigma_given && !has_gaussian) {
-        error = "field 'sigma' requires 'gaussian' in 'types'";
-        return false;
-    }
-    if (range_given && !has_uniform) {
-        error = "field 'range' requires 'uniform' in 'types'";
-        return false;
-    }
-    if (spike_probability_given && !has_spike) {
-        error = "field 'spike_probability' requires 'spike' in 'types'";
-        return false;
-    }
-    if (spike_sigma_given && !has_spike) {
-        error = "field 'spike_sigma' requires 'spike' in 'types'";
+    const NoiseParamGivens given{sigma_given, range_given, spike_probability_given,
+                                 spike_sigma_given};
+    if (!check_noise_param_consistency(config, given, error)) {
         return false;
     }
     return true;
@@ -469,6 +448,35 @@ bool validate_experiment_config(const ExperimentConfig& config, std::string& err
             error = "sensors.gps.noise.types contains duplicate type '" + type + "'";
             return false;
         }
+    }
+    return true;
+}
+
+bool check_noise_param_consistency(const NoiseConfig& config,
+                                   const NoiseParamGivens& given,
+                                   std::string& error) {
+    // A parameter is only meaningful for a listed noise type.
+    const bool has_gaussian =
+        std::find(config.types.begin(), config.types.end(), "gaussian") != config.types.end();
+    const bool has_uniform =
+        std::find(config.types.begin(), config.types.end(), "uniform") != config.types.end();
+    const bool has_spike =
+        std::find(config.types.begin(), config.types.end(), "spike") != config.types.end();
+    if (given.sigma && !has_gaussian) {
+        error = "field 'sigma' requires 'gaussian' in 'types'";
+        return false;
+    }
+    if (given.range && !has_uniform) {
+        error = "field 'range' requires 'uniform' in 'types'";
+        return false;
+    }
+    if (given.spike_probability && !has_spike) {
+        error = "field 'spike_probability' requires 'spike' in 'types'";
+        return false;
+    }
+    if (given.spike_sigma && !has_spike) {
+        error = "field 'spike_sigma' requires 'spike' in 'types'";
+        return false;
     }
     return true;
 }

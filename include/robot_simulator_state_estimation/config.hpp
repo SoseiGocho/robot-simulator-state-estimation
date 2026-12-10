@@ -98,6 +98,26 @@ bool load_experiment_config(const std::string& path,
 bool validate_experiment_config(const ExperimentConfig& config,
                                 std::string& error);
 
+// Which noise parameters were explicitly provided (by a JSON key or a CLI
+// flag). A parameter that was not explicitly given is never checked against
+// `types`, so default values coexist with any types list.
+struct NoiseParamGivens {
+    bool sigma = false;
+    bool range = false;
+    bool spike_probability = false;
+    bool spike_sigma = false;
+};
+
+// Single source of truth for the parameter–types consistency rule: a given
+// parameter requires its noise type to be listed in `config.types` (sigma →
+// gaussian, range → uniform, spike_probability / spike_sigma → spike).
+// Returns false and writes a descriptive message to `error` on the first
+// violation. Called by the JSON parser and by the CLI after overrides are
+// merged; both paths share the error messages.
+bool check_noise_param_consistency(const NoiseConfig& config,
+                                   const NoiseParamGivens& given,
+                                   std::string& error);
+
 }
 
 #endif
