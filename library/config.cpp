@@ -201,15 +201,18 @@ bool parse_output(const json& out, ExperimentConfig& config, std::string& error)
     return parse_output_object(out, "'output'", config.output, error);
 }
 
-// Parse the noise section of a sensor: "enabled", "types", "sigma", "range".
+// Parse the noise section of a sensor: "enabled", "types", "sigma", "range",
+// "spike_probability", "spike_sigma".
 // The consistency between `types` and the parameters (sigma only with
-// gaussian, range only with uniform) is checked here; the values themselves
-// are validated by validate_experiment_config.
+// gaussian, range only with uniform, spike parameters only with spike) is
+// checked here; the values themselves are validated by
+// validate_experiment_config.
 bool parse_noise(const json& noise, NoiseConfig& config, std::string& error) {
     if (!require_object(noise, "'noise'", error)) {
         return false;
     }
-    static const std::vector<std::string> allowed = {"enabled", "types", "sigma", "range"};
+    static const std::vector<std::string> allowed = {"enabled", "types", "sigma", "range",
+                                                     "spike_probability", "spike_sigma"};
     if (!reject_unknown_keys(noise, allowed, error)) {
         return false;
     }
@@ -223,6 +226,8 @@ bool parse_noise(const json& noise, NoiseConfig& config, std::string& error) {
     bool types_given = false;
     bool sigma_given = false;
     bool range_given = false;
+    bool spike_probability_given = false;
+    bool spike_sigma_given = false;
 
     auto types_it = noise.find("types");
     if (types_it != noise.end()) {
@@ -243,7 +248,7 @@ bool parse_noise(const json& noise, NoiseConfig& config, std::string& error) {
             return false;
         }
         for (const std::string& type : types) {
-            if (type != "gaussian" && type != "uniform") {
+            if (type != "gaussian" && type != "uniform" && type != "spike") {
                 error = "field 'types' contains unknown noise type '" + type + "'";
                 return false;
             }
@@ -263,18 +268,36 @@ bool parse_noise(const json& noise, NoiseConfig& config, std::string& error) {
         return false;
     }
     range_given = noise.contains("range");
+    if (!read_optional_number(noise, "spike_probability", config.spike_probability, error)) {
+        return false;
+    }
+    spike_probability_given = noise.contains("spike_probability");
+    if (!read_optional_number(noise, "spike_sigma", config.spike_sigma, error)) {
+        return false;
+    }
+    spike_sigma_given = noise.contains("spike_sigma");
 
     // A parameter is only meaningful for a listed noise type.
     const bool has_gaussian =
         std::find(config.types.begin(), config.types.end(), "gaussian") != config.types.end();
     const bool has_uniform =
         std::find(config.types.begin(), config.types.end(), "uniform") != config.types.end();
+    const bool has_spike =
+        std::find(config.types.begin(), config.types.end(), "spike") != config.types.end();
     if (sigma_given && !has_gaussian) {
         error = "field 'sigma' requires 'gaussian' in 'types'";
         return false;
     }
     if (range_given && !has_uniform) {
         error = "field 'range' requires 'uniform' in 'types'";
+        return false;
+    }
+    if (spike_probability_given && !has_spike) {
+        error = "field 'spike_probability' requires 'spike' in 'types'";
+        return false;
+    }
+    if (spike_sigma_given && !has_spike) {
+        error = "field 'spike_sigma' requires 'spike' in 'types'";
         return false;
     }
     return true;
@@ -424,12 +447,21 @@ bool validate_experiment_config(const ExperimentConfig& config, std::string& err
         error = "sensors.gps.noise.range must be a non-negative finite number";
         return false;
     }
+    if (!std::isfinite(gps.noise.spike_probability) ||
+        !(gps.noise.spike_probability >= 0.0 && gps.noise.spike_probability <= 1.0)) {
+        error = "sensors.gps.noise.spike_probability must be in [0, 1]";
+        return false;
+    }
+    if (!std::isfinite(gps.noise.spike_sigma) || !(gps.noise.spike_sigma >= 0.0)) {
+        error = "sensors.gps.noise.spike_sigma must be a non-negative finite number";
+        return false;
+    }
     if (gps.noise.types.empty()) {
         error = "sensors.gps.noise.types must not be empty";
         return false;
     }
     for (const std::string& type : gps.noise.types) {
-        if (type != "gaussian" && type != "uniform") {
+        if (type != "gaussian" && type != "uniform" && type != "spike") {
             error = "sensors.gps.noise.types contains unknown type '" + type + "'";
             return false;
         }

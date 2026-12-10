@@ -8,7 +8,7 @@
 記録した軌跡はヘッダ付き CSV（`time,x,y,theta`）で出力でき、Python ツールで可視化できます。
 
 GPS 位置センサをシミュレートし、観測値を専用の CSV（`time,obs_x,obs_y`）に記録できます。
-観測間隔・ノイズの種類（ガウス / 一様、組み合わせ可）・ノイズパラメータ・出力の有無は CLI と設定ファイルで制御します。
+観測間隔・ノイズの種類（ガウス / 一様 / スパイク、組み合わせ可）・ノイズパラメータ・出力の有無は CLI と設定ファイルで制御します。
 
 現状は C++ コア（シミュレーター、CLI）と軌跡の可視化用 Python ツールが実装済みです。
 以降の目標は、Python インターフェース、リアルタイム描画 WebUI、DNN による非線形モデル近似、SQLite による実験データの蓄積と統計分析です（いずれも未実装）。
@@ -56,9 +56,11 @@ Release は `debug` を `release` に読み替えてください。
 | `--gps` | GPS センサ (`on` / `off`) | `on` |
 | `--gps-period` | GPS 観測間隔 [s] | `0.1` |
 | `--gps-noise` | ノイズ付加 (`on` / `off`) | `on` |
-| `--gps-noise-type` | ノイズの種類（`gaussian` / `uniform`、`+` 区切りで複数指定可） | `gaussian` |
+| `--gps-noise-type` | ノイズの種類（`gaussian` / `uniform` / `spike`、`+` 区切りで複数指定可） | `gaussian` |
 | `--gps-noise-sigma` | ガウスノイズの標準偏差 [m] | `0.1` |
 | `--gps-noise-range` | 一様ノイズの半幅 [m] | `0.2` |
+| `--gps-noise-spike-probability` | スパイクノイズの発生確率（軸ごと） | `0.05` |
+| `--gps-noise-spike-sigma` | スパイクノイズの標準偏差 [m] | `1.0` |
 | `--gps-out` | GPS 観測の出力形式 (`csv` / `none`) | `csv` |
 | `--gps-output` | GPS 観測 CSV のパス | `gps.csv` |
 
@@ -96,7 +98,9 @@ Release は `debug` を `release` に読み替えてください。
         "enabled": true,
         "types": ["gaussian"],
         "sigma": 0.1,
-        "range": 0.2
+        "range": 0.2,
+        "spike_probability": 0.05,
+        "spike_sigma": 1.0
       },
       "output": {
         "format": "csv",
@@ -109,7 +113,7 @@ Release は `debug` を `release` に読み替えてください。
 
 未知のキーや型の違う値はエラーとして拒否されます（タイプミスを見逃さないため）。
 `dt` と `duration` は正の値でなければなりません。
-`types` は `gaussian` と `uniform` のみ・重複なし・空不可で、`sigma` は `gaussian`、`range` は `uniform` が含まれるときのみ指定できます。
+`types` は `gaussian`・`uniform`・`spike` のみ・重複なし・空不可で、`sigma` は `gaussian`、`range` は `uniform`、`spike_probability` と `spike_sigma` は `spike` が含まれるときのみ指定できます。
 
 ## プロットの利用
 

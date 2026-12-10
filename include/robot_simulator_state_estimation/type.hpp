@@ -23,13 +23,16 @@ struct SimulationConfig {
 
 // Observation-noise settings for a sensor. `types` lists the noise
 // components to sum, in order; the parameters of each component are read
-// from the matching field (`sigma` for "gaussian", `range` for "uniform").
+// from the matching field (`sigma` for "gaussian", `range` for "uniform",
+// `spike_probability` / `spike_sigma` for "spike").
 // See noise_model.hpp for the meaning of the parameters.
 struct NoiseConfig {
     bool enabled = true;
     std::vector<std::string> types = {"gaussian"};
     double sigma = 0.1;  // per-axis standard deviation [m] (gaussian)
     double range = 0.2;  // half-width [m] (uniform)
+    double spike_probability = 0.05;  // per-axis spike probability (spike; in [0, 1])
+    double spike_sigma = 1.0;         // spike amplitude std [m] (spike; >= 0)
 };
 
 }

@@ -41,11 +41,15 @@ void print_usage(const char* prog) {
         << "  --gps-noise <on|off> add GPS noise          (default on)\n"
         << "  --gps-noise-type <list>\n"
         << "                       noise types joined by '+'\n"
-        << "                       (gaussian, uniform; default gaussian)\n"
+        << "                       (gaussian, uniform, spike; default gaussian)\n"
         << "  --gps-noise-sigma <val>\n"
         << "                       gaussian std [m]       (default 0.1)\n"
         << "  --gps-noise-range <val>\n"
         << "                       uniform half-width [m] (default 0.2)\n"
+        << "  --gps-noise-spike-probability <val>\n"
+        << "                       spike probability      (default 0.05)\n"
+        << "  --gps-noise-spike-sigma <val>\n"
+        << "                       spike std [m]          (default 1.0)\n"
         << "  --gps-out <csv|none> write GPS CSV output   (default csv)\n"
         << "  --gps-output <path>  GPS CSV path           (default gps.csv)\n"
         << "  -h, --help           show this help\n"
@@ -72,6 +76,8 @@ int main(int argc, char** argv) {
     std::optional<std::vector<std::string>> opt_gps_noise_types;
     std::optional<double> opt_gps_noise_sigma;
     std::optional<double> opt_gps_noise_range;
+    std::optional<double> opt_gps_noise_spike_probability;
+    std::optional<double> opt_gps_noise_spike_sigma;
     std::optional<bool> opt_gps_out_csv;
     std::optional<std::string> opt_gps_output_path;
     int parse_error = 0;
@@ -216,6 +222,10 @@ int main(int argc, char** argv) {
             opt_gps_noise_sigma = require_value("--gps-noise-sigma");
         } else if (arg == "--gps-noise-range") {
             opt_gps_noise_range = require_value("--gps-noise-range");
+        } else if (arg == "--gps-noise-spike-probability") {
+            opt_gps_noise_spike_probability = require_value("--gps-noise-spike-probability");
+        } else if (arg == "--gps-noise-spike-sigma") {
+            opt_gps_noise_spike_sigma = require_value("--gps-noise-spike-sigma");
         } else if (arg == "--gps-out") {
             if (i + 1 >= argc) {
                 std::cerr << "Error: missing value for --gps-out\n";
@@ -310,6 +320,12 @@ int main(int argc, char** argv) {
     }
     if (opt_gps_noise_range) {
         config.sensors.gps.noise.range = *opt_gps_noise_range;
+    }
+    if (opt_gps_noise_spike_probability) {
+        config.sensors.gps.noise.spike_probability = *opt_gps_noise_spike_probability;
+    }
+    if (opt_gps_noise_spike_sigma) {
+        config.sensors.gps.noise.spike_sigma = *opt_gps_noise_spike_sigma;
     }
     if (opt_gps_out_csv) {
         config.sensors.gps.output.write_csv = *opt_gps_out_csv;
