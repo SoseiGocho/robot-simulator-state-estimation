@@ -63,9 +63,11 @@ struct ExperimentConfig {
 //       "period": 0.1,        // observation period [s] (must be > 0)
 //       "noise": {
 //         "enabled": true,    // add observation noise
-//         "types": ["gaussian"],  // "gaussian" and/or "uniform", no duplicates
+//         "types": ["gaussian"],  // any of "gaussian", "uniform", "spike"; no duplicates
 //         "sigma": 0.1,       // per-axis std [m] (gaussian; must be >= 0)
-//         "range": 0.2        // half-width [m] (uniform; must be >= 0)
+//         "range": 0.2,       // half-width [m] (uniform; must be >= 0)
+//         "spike_probability": 0.05,  // per-axis spike probability (spike; in [0, 1])
+//         "spike_sigma": 1.0   // spike amplitude std [m] (spike; must be >= 0)
 //       },
 //       "output": {
 //         "format": "csv",    // "csv" or "none" (log observations or not)

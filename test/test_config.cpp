@@ -230,6 +230,8 @@ TEST(ExperimentConfigTest, UnknownSensorKeysRejected) {
     EXPECT_FALSE(rsse::parse_experiment_config_json(
                      R"({"sensors": {"gps": {"noise": {"typ": "gaussian"}}}})", config, error));
     EXPECT_FALSE(rsse::parse_experiment_config_json(
+                     R"({"sensors": {"gps": {"noise": {"spike_prob": 0.1}}}})", config, error));
+    EXPECT_FALSE(rsse::parse_experiment_config_json(
                      R"({"sensors": {"gps": {"output": {"fmt": "csv"}}}})", config, error));
 }
 
@@ -287,6 +289,75 @@ TEST(ExperimentConfigTest, MismatchedNoiseParamsRejected) {
                        "sigma": 0.1, "range": 0.2}}}})",
                     config, error))
         << error;
+}
+
+// Spike noise configuration: types lists "spike" and the parameters are read.
+TEST(ExperimentConfigTest, SpikeNoiseConfiguration) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    ASSERT_TRUE(rsse::parse_experiment_config_json(
+                    R"({"sensors": {"gps": {"noise": {"types": ["gaussian", "spike"],
+                       "sigma": 0.1, "spike_probability": 0.1, "spike_sigma": 2.0}}}})",
+                    config, error))
+        << error;
+    EXPECT_EQ(config.sensors.gps.noise.types,
+              (std::vector<std::string>{"gaussian", "spike"}));
+    EXPECT_DOUBLE_EQ(config.sensors.gps.noise.sigma, 0.1);
+    EXPECT_DOUBLE_EQ(config.sensors.gps.noise.spike_probability, 0.1);
+    EXPECT_DOUBLE_EQ(config.sensors.gps.noise.spike_sigma, 2.0);
+}
+
+// Spike parameters are rejected when "spike" is not listed in types.
+TEST(ExperimentConfigTest, SpikeParamsRequireSpikeType) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    // spike_probability without spike
+    EXPECT_FALSE(rsse::parse_experiment_config_json(
+        R"({"sensors": {"gps": {"noise": {"types": ["gaussian"], "spike_probability": 0.1}}}})",
+        config, error));
+    // spike_sigma without spike
+    EXPECT_FALSE(rsse::parse_experiment_config_json(
+        R"({"sensors": {"gps": {"noise": {"types": ["uniform"], "spike_sigma": 2.0}}}})",
+        config, error));
+    // spike_probability with the default types (gaussian only)
+    EXPECT_FALSE(rsse::parse_experiment_config_json(
+        R"({"sensors": {"gps": {"noise": {"spike_probability": 0.1}}}})", config, error));
+    // spike alone with both parameters is fine
+    EXPECT_TRUE(rsse::parse_experiment_config_json(
+                    R"({"sensors": {"gps": {"noise": {"types": ["spike"],
+                       "spike_probability": 0.1, "spike_sigma": 2.0}}}})",
+                    config, error))
+        << error;
+}
+
+// Validation: spike_probability must be finite and in [0, 1]; spike_sigma
+// must be finite and >= 0. Boundary values 0.0 / 1.0 pass.
+TEST(ExperimentConfigTest, SpikeValidation) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    config.sensors.gps.noise.types = {"spike"};
+    config.sensors.gps.noise.spike_probability = 0.1;
+    config.sensors.gps.noise.spike_sigma = 2.0;
+    ASSERT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+
+    config.sensors.gps.noise.spike_probability = -0.1;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.sensors.gps.noise.spike_probability = 1.5;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.sensors.gps.noise.spike_probability = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.sensors.gps.noise.spike_probability = 0.0;
+    EXPECT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+    config.sensors.gps.noise.spike_probability = 1.0;
+    EXPECT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+    config.sensors.gps.noise.spike_probability = 0.1;
+
+    config.sensors.gps.noise.spike_sigma = -0.1;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.sensors.gps.noise.spike_sigma = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.sensors.gps.noise.spike_sigma = 0.0;
+    EXPECT_TRUE(rsse::validate_experiment_config(config, error)) << error;
 }
 
 // Sensor validation: period must be positive; sigma and range must be
