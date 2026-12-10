@@ -34,6 +34,9 @@ Release は `debug` を `release` に読み替える。
 - `script/` — 補助スクリプト（matplotlib。環境管理は`uv`）。`plot_trajectory.py`（軌跡プロット）、`run_experiment.py`（実験タスクランナー）。
 - `third_party/` — Eigen3、nlohmann/json、GoogleTest（いずれも submodule）。コア以外の実装は置かない。
 - `.github/` — CIワークフロー（`workflows/ci.yml`）。
+- `document/` — 実装計画（`plan/`）。機能に着手する前に書く計画文書を置く。
+
+実装計画の運用: 計画は `document/plan/YYYY-MM-DD-<feature>.md` に作成する。`writing-plans` / `executing-plans` スキルを使う場合も、配置はスキルの既定（`docs/superpowers/plans/`）ではなく本規約に従う。テンプレートは `document/plan/TEMPLATE.md`。各タスクは TDD・preset・ホワイトリスト `.gitignore` の既存規約に従い、恒久知識（ビルド・制約）は計画に写さない。
 
 ## 追加が期待される今後の方針（未実装・未検証）
 WebUI・DNN・SQLite は計画段階。実装が始まるまで本ファイルには書かない。
