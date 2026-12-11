@@ -7,7 +7,6 @@
 
 #include <cmath>
 #include <stdexcept>
-#include <typeinfo>
 
 #include <gtest/gtest.h>
 
