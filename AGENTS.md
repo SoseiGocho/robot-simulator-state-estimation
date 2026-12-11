@@ -18,6 +18,12 @@ Release は `debug` を `release` に読み替える。
 - テストは `BUILD_TESTING=ON` でのみ構成される（preset が自動で有効化）。
 - CI（`.github/workflows/ci.yml`）は ubuntu/windows/macos × debug/release のマトリクスで上記3コマンドをそのまま実行する。「必ずPresetを使う」は CI との互換性維持のため。
 
+## コミットメッセージ
+形式は `[接頭辞] 英文の説明`。Conventional Commits（`feat:` 等）は使わない。
+- 接頭辞: `[add]`（新機能・新規ファイル）/ `[fix]`（不具合修正）/ `[update]`（既存の改修・整理）/ `[remove]`（削除）。
+- 説明は英語、動詞の原形（`Add` / `Fix` / `Rename` 等）で始める。末尾にピリオドを付ける。
+- 例: `[add] Add GPS sensor and injectable noise model.`、`[update] Integrate Google Test.`。
+
 ## 重要な制約・ハマりどころ
 - **`third_party/eigen`、`third_party/nlohmann_json`、`third_party/googletest` は git submodule**。チェックアウト済みの場合でも新規クローン時は `git submodule update --init` が必要。未初期化ままだと構成が失敗する。CI の checkout にも `submodules: recursive` が必要（既に対応済み）。
 - 実験設定は JSON ファイル（CLI の `--config`）で与えられる。スキーマと既定値は `include/robot_simulator_state_estimation/config.hpp` のコメントが正。CLI フラグは設定ファイルの値を上書きする。未知のキーはエラーで拒否する。`sensors.gps` セクションで GPS センサ（ON/OFF、観測間隔、ノイズの種類・パラメータ、出力）を設定する。
