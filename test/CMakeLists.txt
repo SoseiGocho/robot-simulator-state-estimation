@@ -117,3 +117,18 @@ add_test(
     NAME test_process_noise
     COMMAND test_process_noise
 )
+
+add_executable(test_noisy_simulator
+    test_noisy_simulator.cpp
+)
+
+target_link_libraries(test_noisy_simulator
+    PRIVATE
+        robot_simulator_state_estimation_lib
+        GTest::gtest_main
+)
+
+add_test(
+    NAME test_noisy_simulator
+    COMMAND test_noisy_simulator
+)
