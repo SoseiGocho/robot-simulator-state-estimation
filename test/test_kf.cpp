@@ -1,0 +1,163 @@
+#include "robot_simulator_state_estimation/linear_kalman_filter.hpp"
+#include "robot_simulator_state_estimation/motion_model.hpp"
+#include "robot_simulator_state_estimation/type.hpp"
+
+#include <cmath>
+
+#include <gtest/gtest.h>
+
+namespace rsse = robot_simulator_state_estimation;
+
+namespace {
+
+constexpr double kTol = 1e-12;
+constexpr double kPi = 3.14159265358979323846;
+
+}  // namespace
+
+// Predict-only (Q = 0, no update): a straight line (v=1, w=0, theta=0) gives
+// x growing by v*dt per step, y and theta unchanged.
+TEST(LinearKalmanFilterTest, PredictStraightLine) {
+    rsse::LinearKalmanFilter kf(rsse::State::Zero(), Eigen::Matrix3d::Identity(),
+                                Eigen::Matrix3d::Zero(), Eigen::Matrix2d::Zero());
+    const rsse::Control u{1.0, 0.0};
+    for (int k = 1; k <= 10; ++k) {
+        kf.predict(u, 0.01);
+        EXPECT_DOUBLE_EQ(kf.state()[0], 0.01 * k);
+        EXPECT_DOUBLE_EQ(kf.state()[1], 0.0);
+        EXPECT_DOUBLE_EQ(kf.state()[2], 0.0);
+    }
+}
+
+// Covariance propagates as P = F_lin P F_lin^T + Q with the fixed theta=0
+// linearization: F_lin does not depend on the current estimate.
+TEST(LinearKalmanFilterTest, CovariancePropagation) {
+    const rsse::State x0{0.0, 0.0, 0.5};
+    Eigen::Matrix3d P0;
+    P0 << 4.0, 1.0, 0.0,
+          1.0, 2.0, 0.5,
+          0.0, 0.5, 3.0;
+    Eigen::Matrix3d q_density = Eigen::Matrix3d::Zero();
+    q_density(0, 0) = 0.1;
+    q_density(1, 1) = 0.2;
+    q_density(2, 2) = 0.3;
+    rsse::LinearKalmanFilter kf(x0, P0, q_density, Eigen::Matrix2d::Zero());
+
+    const double dt = 0.1;
+    const rsse::Control u{1.0, 0.0};  // v = 1; w only enters b
+
+    // Fixed linearization at theta = 0 (independent of x0[2] = 0.5):
+    // F_lin = [1, 0, 0; 0, 1, v dt; 0, 0, 1], b = [v dt, 0, w dt].
+    Eigen::Matrix3d F_lin;
+    F_lin << 1.0, 0.0, 0.0,
+             0.0, 1.0, 1.0 * dt,
+             0.0, 0.0, 1.0;
+    // Q = diag(q^2 * dt) from the spectral density.
+    Eigen::Matrix3d Q = Eigen::Matrix3d::Zero();
+    Q(0, 0) = 0.1 * 0.1 * dt;
+    Q(1, 1) = 0.2 * 0.2 * dt;
+    Q(2, 2) = 0.3 * 0.3 * dt;
+
+    kf.predict(u, dt);
+    // Mean: x = F_lin x0 + b = (v dt, v dt theta0, theta0) = (0.1, 0.05, 0.5).
+    EXPECT_TRUE(kf.state().isApprox(rsse::State{0.1, 0.05, 0.5}, kTol));
+    const Eigen::Matrix3d expected = F_lin * P0 * F_lin.transpose() + Q;
+    EXPECT_TRUE(kf.covariance().isApprox(expected, kTol));
+}
+
+// Theta stays wrapped into [-pi, pi] even after many turning steps: the linear
+// model adds w*dt to theta without bound, so predict must wrap it.
+TEST(LinearKalmanFilterTest, ThetaStaysWrapped) {
+    rsse::LinearKalmanFilter kf(rsse::State::Zero(), Eigen::Matrix3d::Identity(),
+                                Eigen::Matrix3d::Zero(), Eigen::Matrix2d::Zero());
+    // w = 0.2 rad/s sweeps 4 rad over 2000 steps, so the run crosses the
+    // +pi wrap boundary once (unwrapped theta would reach 4 rad).
+    const rsse::Control u{1.0, 0.2};
+    const double dt = 0.01;
+    double previous_theta = 0.0;
+    bool wrapped = false;
+    for (int k = 1; k <= 2000; ++k) {
+        kf.predict(u, dt);
+        const double theta = kf.state()[2];
+        EXPECT_GE(theta, -kPi);
+        EXPECT_LE(theta, kPi);
+        if (theta < previous_theta) {
+            wrapped = true;  // crossed +pi and came back at -pi
+        }
+        previous_theta = theta;
+    }
+    EXPECT_TRUE(wrapped);  // the run actually crossed the wrap boundary
+}
+
+// The fixed linear model diverges from the true nonlinear motion as theta
+// grows, yet the covariance stays finite.
+TEST(LinearKalmanFilterTest, DivergesFromNonlinearButStaysFinite) {
+    rsse::MotionModel motion;
+    const rsse::Control u{1.0, 0.2};  // turning: theta reaches ~2 rad in 10 s
+    rsse::State truth = rsse::State::Zero();
+    rsse::LinearKalmanFilter kf(rsse::State::Zero(), Eigen::Matrix3d::Identity(),
+                                Eigen::Matrix3d::Zero(), Eigen::Matrix2d::Zero());
+    const double dt = 0.01;
+    double gap_when_theta_large = 0.0;
+    bool captured = false;
+    for (int k = 1; k <= 1000; ++k) {
+        kf.predict(u, dt);
+        truth = motion.predict(truth, u, dt);
+        if (!captured && truth[2] > 0.5) {
+            gap_when_theta_large = (kf.state() - truth).norm();
+            captured = true;
+        }
+    }
+    const double final_gap = (kf.state() - truth).norm();
+    EXPECT_TRUE(captured);
+    EXPECT_GT(final_gap, gap_when_theta_large);  // divergence keeps growing
+    EXPECT_GT(final_gap, 1.0);                   // clearly separated by t = 10 s
+    EXPECT_TRUE(kf.covariance().allFinite());
+}
+
+// Update with an exact observation and R = 0 leaves the state unchanged and
+// keeps covariance finite.
+TEST(LinearKalmanFilterTest, ExactObservationZeroNoise) {
+    rsse::LinearKalmanFilter kf(rsse::State{1.0, 2.0, 0.3},
+                                Eigen::Matrix3d::Identity(),
+                                Eigen::Matrix3d::Zero(), Eigen::Matrix2d::Zero());
+    const rsse::Observation z{1.0, 2.0};  // h(x) = (x, y) = (1, 2)
+    kf.update(z);
+    EXPECT_TRUE(kf.state().isApprox(rsse::State{1.0, 2.0, 0.3}, kTol));
+    EXPECT_TRUE(kf.covariance().allFinite());
+}
+
+// A singular innovation covariance must not produce NaN (same guard as the
+// EKF): with the observed axes exactly known (zero x/y variance in P0) and
+// R = 0, S = H P H^T + R is zero; the minimum-norm solution keeps K = 0.
+TEST(LinearKalmanFilterTest, SingularInnovationCovarianceStaysFinite) {
+    Eigen::Matrix3d P0 = Eigen::Matrix3d::Zero();
+    P0(2, 2) = 1.0;  // theta variance only; observed axes exactly known
+    rsse::LinearKalmanFilter kf(rsse::State{1.0, 2.0, 0.3}, P0,
+                                Eigen::Matrix3d::Zero(), Eigen::Matrix2d::Zero());
+    const rsse::Observation z{5.0, -3.0};  // disagrees with the state
+    kf.update(z);
+    EXPECT_TRUE(kf.state().allFinite());
+    EXPECT_TRUE(kf.state().isApprox(rsse::State{1.0, 2.0, 0.3}, kTol));
+    EXPECT_TRUE(kf.covariance().allFinite());
+}
+
+// Update reduces covariance and moves the state toward the observation.
+TEST(LinearKalmanFilterTest, UpdateCorrectsTowardObservation) {
+    Eigen::Matrix2d R;
+    R << 0.25, 0.0, 0.0, 0.25;
+    rsse::LinearKalmanFilter kf(rsse::State{0.0, 0.0, 0.0},
+                                Eigen::Matrix3d::Identity(),
+                                Eigen::Matrix3d::Zero(), R);
+    const rsse::Observation z{1.0, 0.0};
+    kf.update(z);
+    // S = H P H^T + R = 1.25 I, K = P H^T S^-1 = diag(0.8, 0.8, 0) on the
+    // observed axes, so x += K nu = (0.8, 0, 0) and P = (I - KH) P =
+    // diag(0.2, 0.2, 1): the observed axes shrink, theta is untouched.
+    EXPECT_TRUE(kf.state().isApprox(rsse::State{0.8, 0.0, 0.0}, kTol));
+    Eigen::Matrix3d expected_P = Eigen::Matrix3d::Zero();
+    expected_P(0, 0) = 0.2;
+    expected_P(1, 1) = 0.2;
+    expected_P(2, 2) = 1.0;
+    EXPECT_TRUE(kf.covariance().isApprox(expected_P, kTol));
+}

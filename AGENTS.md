@@ -36,7 +36,7 @@ Release は `debug` を `release` に読み替える。
 - `include/` — パブリックヘッダ（ライブラリ・実行ファイル双方が依存）。
 - `library/` — `robot_simulator_state_estimation_lib`（静的/共有ライブラリ）。コア実装を置く。
 - `source/` — CLI実行ファイル `robot_simulator_state_estimation`（`main.cpp`）。
-- `test/` — テスト（現状 `test_eigen_smoke`、`test_csv_writer`、`test_config`、`test_simulator`、`test_gps_sensor`、`test_noise_model`、`test_observation_schedule`、`test_process_noise`、`test_noisy_simulator`、`test_ekf`）。
+- `test/` — テスト（現状 `test_eigen_smoke`、`test_csv_writer`、`test_config`、`test_simulator`、`test_gps_sensor`、`test_noise_model`、`test_observation_schedule`、`test_process_noise`、`test_noisy_simulator`、`test_ekf`、`test_kf`）。
 - `script/` — 補助スクリプト（matplotlib。環境管理は`uv`）。`plot_trajectory.py`（軌跡プロット）、`run_experiment.py`（実験タスクランナー）。
 - `third_party/` — Eigen3、nlohmann/json、GoogleTest（いずれも submodule）。コア以外の実装は置かない。
 - `.github/` — CIワークフロー（`workflows/ci.yml`）。

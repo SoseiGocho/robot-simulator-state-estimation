@@ -147,3 +147,18 @@ add_test(
     NAME test_ekf
     COMMAND test_ekf
 )
+
+add_executable(test_kf
+    test_kf.cpp
+)
+
+target_link_libraries(test_kf
+    PRIVATE
+        robot_simulator_state_estimation_lib
+        GTest::gtest_main
+)
+
+add_test(
+    NAME test_kf
+    COMMAND test_kf
+)
