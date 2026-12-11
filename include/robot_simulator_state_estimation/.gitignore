@@ -15,4 +15,5 @@
 !/process_noise.hpp
 !/simulator.hpp
 !/state_estimator.hpp
+!/state_estimator_factory.hpp
 !/type.hpp

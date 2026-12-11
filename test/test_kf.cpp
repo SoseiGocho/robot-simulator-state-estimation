@@ -1,8 +1,13 @@
+#include "robot_simulator_state_estimation/config.hpp"
+#include "robot_simulator_state_estimation/extended_kalman_filter.hpp"
 #include "robot_simulator_state_estimation/linear_kalman_filter.hpp"
 #include "robot_simulator_state_estimation/motion_model.hpp"
+#include "robot_simulator_state_estimation/state_estimator_factory.hpp"
 #include "robot_simulator_state_estimation/type.hpp"
 
 #include <cmath>
+#include <stdexcept>
+#include <typeinfo>
 
 #include <gtest/gtest.h>
 
@@ -160,4 +165,40 @@ TEST(LinearKalmanFilterTest, UpdateCorrectsTowardObservation) {
     expected_P(1, 1) = 0.2;
     expected_P(2, 2) = 1.0;
     EXPECT_TRUE(kf.covariance().isApprox(expected_P, kTol));
+}
+
+// --- create_state_estimator ---
+
+// type "ekf" builds an ExtendedKalmanFilter; type "kf" builds a
+// LinearKalmanFilter.
+TEST(StateEstimatorFactoryTest, BuildsFilterByType) {
+    rsse::EstimatorConfig config;
+    config.type = "ekf";
+    const auto ekf = rsse::create_state_estimator(config, rsse::State::Zero(),
+                                                  Eigen::Matrix2d::Zero());
+    EXPECT_NE(dynamic_cast<const rsse::ExtendedKalmanFilter*>(ekf.get()), nullptr);
+    config.type = "kf";
+    const auto kf = rsse::create_state_estimator(config, rsse::State::Zero(),
+                                                 Eigen::Matrix2d::Zero());
+    EXPECT_NE(dynamic_cast<const rsse::LinearKalmanFilter*>(kf.get()), nullptr);
+}
+
+// The factory sets the initial covariance from p0_* (diag(p0^2)).
+TEST(StateEstimatorFactoryTest, SetsInitialCovariance) {
+    rsse::EstimatorConfig config;  // p0_x=1.0, p0_y=1.0, p0_theta=0.5
+    config.p0_x = 1.0; config.p0_y = 1.0; config.p0_theta = 0.5;
+    const auto estimator = rsse::create_state_estimator(config, rsse::State::Zero(),
+                                                        Eigen::Matrix2d::Zero());
+    const Eigen::Matrix3d expected =
+        (Eigen::Vector3d() << 1.0, 1.0, 0.25).finished().asDiagonal();
+    EXPECT_TRUE(estimator->covariance().isApprox(expected, 1e-12));
+}
+
+// An unknown type throws std::invalid_argument.
+TEST(StateEstimatorFactoryTest, UnknownTypeThrows) {
+    rsse::EstimatorConfig config;
+    config.type = "particle";
+    EXPECT_THROW(rsse::create_state_estimator(config, rsse::State::Zero(),
+                                              Eigen::Matrix2d::Zero()),
+                 std::invalid_argument);
 }
