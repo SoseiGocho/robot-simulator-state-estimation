@@ -17,6 +17,11 @@ public:
 
     State state() const { return state_; }
 
+    // Sets the internal state from outside (used to write a perturbed state
+    // back after process noise, e.g. by NoisySimulator). Does not wrap theta;
+    // callers that need the [-pi, pi] invariant must normalize first.
+    void set_state(const State& state) { state_ = state; }
+
 private:
     SimulationConfig config_;
     MotionModel motion_model_;
