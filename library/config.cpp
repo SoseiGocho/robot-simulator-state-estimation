@@ -311,6 +311,33 @@ bool parse_gps(const json& gps, GpsSensorConfig& config, std::string& error) {
     return true;
 }
 
+// Parse the process_noise section: "enabled", "sigma_x", "sigma_y",
+// "sigma_theta". The sigmas are continuous-time noise spectral densities;
+// the values themselves are validated by validate_experiment_config.
+bool parse_process_noise(const json& pn, ProcessNoiseConfig& config, std::string& error) {
+    if (!require_object(pn, "'process_noise'", error)) {
+        return false;
+    }
+    static const std::vector<std::string> allowed = {"enabled", "sigma_x", "sigma_y",
+                                                     "sigma_theta"};
+    if (!reject_unknown_keys(pn, allowed, error)) {
+        return false;
+    }
+    if (!read_optional_bool(pn, "enabled", config.enabled, error)) {
+        return false;
+    }
+    if (!read_optional_number(pn, "sigma_x", config.sigma_x, error)) {
+        return false;
+    }
+    if (!read_optional_number(pn, "sigma_y", config.sigma_y, error)) {
+        return false;
+    }
+    if (!read_optional_number(pn, "sigma_theta", config.sigma_theta, error)) {
+        return false;
+    }
+    return true;
+}
+
 bool parse_sensors(const json& sensors, ExperimentConfig& config, std::string& error) {
     if (!require_object(sensors, "'sensors'", error)) {
         return false;
@@ -344,7 +371,8 @@ bool parse_experiment_config_json(const std::string& json_text,
         return false;
     }
 
-    static const std::vector<std::string> allowed_top = {"simulator", "output", "sensors"};
+    static const std::vector<std::string> allowed_top = {"simulator", "output", "process_noise",
+                                                         "sensors"};
     if (!reject_unknown_keys(document, allowed_top, error)) {
         return false;
     }
@@ -357,6 +385,10 @@ bool parse_experiment_config_json(const std::string& json_text,
     }
     auto out_it = document.find("output");
     if (out_it != document.end() && !parse_output(*out_it, parsed, error)) {
+        return false;
+    }
+    auto pn_it = document.find("process_noise");
+    if (pn_it != document.end() && !parse_process_noise(*pn_it, parsed.process_noise, error)) {
         return false;
     }
     auto sensors_it = document.find("sensors");
@@ -409,6 +441,21 @@ bool validate_experiment_config(const ExperimentConfig& config, std::string& err
     }
     if (!(config.simulation.duration > 0.0)) {
         error = "simulator.duration must be positive";
+        return false;
+    }
+
+    // Process noise settings.
+    const ProcessNoiseConfig& pn = config.process_noise;
+    if (!std::isfinite(pn.sigma_x) || !(pn.sigma_x >= 0.0)) {
+        error = "process_noise.sigma_x must be a non-negative finite number";
+        return false;
+    }
+    if (!std::isfinite(pn.sigma_y) || !(pn.sigma_y >= 0.0)) {
+        error = "process_noise.sigma_y must be a non-negative finite number";
+        return false;
+    }
+    if (!std::isfinite(pn.sigma_theta) || !(pn.sigma_theta >= 0.0)) {
+        error = "process_noise.sigma_theta must be a non-negative finite number";
         return false;
     }
 

@@ -38,6 +38,7 @@ struct ExperimentConfig {
     Control control{1.0, 0.2};                                     // (v, w)
     State initial_state = State::Zero();                           // (x, y, theta)
     OutputConfig output;
+    ProcessNoiseConfig process_noise;                              // true-trajectory noise
     SensorsConfig sensors;
 };
 
@@ -56,6 +57,12 @@ struct ExperimentConfig {
 //   "output": {
 //     "format": "csv",        // "csv" or "none"
 //     "path": "output.csv"
+//   },
+//   "process_noise": {
+//     "enabled": false,    // perturb the true trajectory with process noise
+//     "sigma_x": 0.1,      // noise spectral density for x [m/sqrt(s)] (must be >= 0)
+//     "sigma_y": 0.1,      // noise spectral density for y [m/sqrt(s)] (must be >= 0)
+//     "sigma_theta": 0.1   // noise spectral density for theta [rad/sqrt(s)] (must be >= 0)
 //   },
 //   "sensors": {
 //     "gps": {

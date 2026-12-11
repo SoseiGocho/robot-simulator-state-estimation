@@ -100,6 +100,9 @@ TEST(ExperimentConfigTest, UnknownKeysRejected) {
     EXPECT_FALSE(rsse::parse_experiment_config_json(
                      R"({"simulator": {"initial_state": {"z": 1.0}}})", config, error));
     EXPECT_FALSE(rsse::parse_experiment_config_json(R"({"output": {"fmt": "csv"}})", config, error));
+    // process_noise is a known top-level key; a typo of it is not.
+    EXPECT_TRUE(rsse::parse_experiment_config_json(R"({"process_noise": {}})", config, error));
+    EXPECT_FALSE(rsse::parse_experiment_config_json(R"({"process_noisee": {}})", config, error));
 }
 
 // Wrong types and invalid values are rejected.
@@ -444,5 +447,71 @@ TEST(ExperimentConfigTest, SensorValidation) {
     config.sensors.gps.noise.types = {"gaussian", "gaussian"};
     EXPECT_FALSE(rsse::validate_experiment_config(config, error));
     config.sensors.gps.noise.types = {"gaussian"};
+    EXPECT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+}
+
+// --- Process noise ---
+
+// Process noise defaults to disabled with the documented sigma defaults.
+TEST(ExperimentConfigTest, ProcessNoiseDefaults) {
+    rsse::ExperimentConfig config;
+    EXPECT_FALSE(config.process_noise.enabled);
+    EXPECT_DOUBLE_EQ(config.process_noise.sigma_x, 0.1);
+    EXPECT_DOUBLE_EQ(config.process_noise.sigma_y, 0.1);
+    EXPECT_DOUBLE_EQ(config.process_noise.sigma_theta, 0.1);
+}
+
+// The process_noise section is parsed.
+TEST(ExperimentConfigTest, ProcessNoiseConfiguration) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    ASSERT_TRUE(rsse::parse_experiment_config_json(
+                    R"({"process_noise": {"enabled": true, "sigma_x": 0.02,
+                       "sigma_y": 0.03, "sigma_theta": 0.05}})",
+                    config, error))
+        << error;
+    EXPECT_TRUE(config.process_noise.enabled);
+    EXPECT_DOUBLE_EQ(config.process_noise.sigma_x, 0.02);
+    EXPECT_DOUBLE_EQ(config.process_noise.sigma_y, 0.03);
+    EXPECT_DOUBLE_EQ(config.process_noise.sigma_theta, 0.05);
+}
+
+// Unknown keys inside process_noise are rejected.
+TEST(ExperimentConfigTest, ProcessNoiseUnknownKeyRejected) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    EXPECT_FALSE(rsse::parse_experiment_config_json(
+                     R"({"process_noise": {"sigma_z": 0.1}})", config, error));
+}
+
+// Validation: sigmas must be finite and >= 0; 0.0 is accepted.
+TEST(ExperimentConfigTest, ProcessNoiseValidation) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    ASSERT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+
+    config.process_noise.sigma_x = -0.1;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.process_noise.sigma_x = nan;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.process_noise.sigma_x = 0.0;
+    EXPECT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+    config.process_noise.sigma_x = 0.1;
+
+    config.process_noise.sigma_y = -0.1;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.process_noise.sigma_y = nan;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.process_noise.sigma_y = 0.0;
+    EXPECT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+    config.process_noise.sigma_y = 0.1;
+
+    config.process_noise.sigma_theta = -0.1;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.process_noise.sigma_theta = nan;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.process_noise.sigma_theta = 0.0;
     EXPECT_TRUE(rsse::validate_experiment_config(config, error)) << error;
 }
