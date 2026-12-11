@@ -1,6 +1,5 @@
 #include "robot_simulator_state_estimation/config.hpp"
 #include "robot_simulator_state_estimation/csv_writer.hpp"
-#include "robot_simulator_state_estimation/extended_kalman_filter.hpp"
 #include "robot_simulator_state_estimation/gps_sensor.hpp"
 #include "robot_simulator_state_estimation/noise_model.hpp"
 #include "robot_simulator_state_estimation/noisy_simulator.hpp"
@@ -8,6 +7,7 @@
 #include "robot_simulator_state_estimation/process_noise.hpp"
 #include "robot_simulator_state_estimation/simulator.hpp"
 #include "robot_simulator_state_estimation/state_estimator.hpp"
+#include "robot_simulator_state_estimation/state_estimator_factory.hpp"
 #include "robot_simulator_state_estimation/type.hpp"
 
 #include <cmath>
@@ -65,6 +65,8 @@ void print_usage(const char* prog) {
         << "  --gps-out <csv|none> write GPS CSV output   (default csv)\n"
         << "  --gps-output <path>  GPS CSV path           (default gps.csv)\n"
         << "  --estimator <on|off> run state estimator    (default off)\n"
+        << "  --estimator-type <ekf|kf>\n"
+        << "                       estimator type         (default ekf)\n"
         << "  --estimator-q-x <val>\n"
         << "                       x process noise spectral density [m/sqrt(s)] (default 0.1)\n"
         << "  --estimator-q-y <val>\n"
@@ -118,6 +120,7 @@ int main(int argc, char** argv) {
     std::optional<bool> opt_gps_out_csv;
     std::optional<std::string> opt_gps_output_path;
     std::optional<bool> opt_estimator_enabled;
+    std::optional<std::string> opt_estimator_type;
     std::optional<double> opt_estimator_q_x;
     std::optional<double> opt_estimator_q_y;
     std::optional<double> opt_estimator_q_theta;
@@ -307,6 +310,15 @@ int main(int argc, char** argv) {
             }
         } else if (arg == "--estimator") {
             opt_estimator_enabled = require_on_off("--estimator");
+        } else if (arg == "--estimator-type") {
+            if (i + 1 >= argc) {
+                std::cerr << "Error: missing value for --estimator-type\n";
+                ++parse_error;
+            } else {
+                // The value is not validated here; validate_experiment_config
+                // checks estimator.type after the overrides are merged.
+                opt_estimator_type = argv[++i];
+            }
         } else if (arg == "--estimator-q-x") {
             opt_estimator_q_x = require_value("--estimator-q-x");
         } else if (arg == "--estimator-q-y") {
@@ -445,6 +457,9 @@ int main(int argc, char** argv) {
     if (opt_estimator_enabled) {
         config.estimator.enabled = *opt_estimator_enabled;
     }
+    if (opt_estimator_type) {
+        config.estimator.type = *opt_estimator_type;
+    }
     if (opt_estimator_q_x) {
         config.estimator.q_x = *opt_estimator_q_x;
     }
@@ -521,25 +536,19 @@ int main(int argc, char** argv) {
         }
     }
 
-    // State estimator: runs alongside the simulation when enabled. The filter
-    // builds Q = diag(q^2 * dt) itself on every predict call from the spectral
-    // density; P0 holds the initial estimate variances. R comes from the
-    // explicit r_x / r_y settings when both are given, otherwise from the GPS
-    // noise model (zero when GPS noise is disabled).
+    // State estimator: runs alongside the simulation when enabled; the
+    // factory selects EKF or KF by estimator.type. The filter builds
+    // Q = diag(q^2 * dt) itself on every predict call from the spectral
+    // density; P0 holds the initial estimate variances (both derived by the
+    // factory). R comes from the explicit r_x / r_y settings when both are
+    // given, otherwise from the GPS noise model (zero when GPS noise is
+    // disabled).
     std::unique_ptr<rsse::StateEstimator> estimator;
     if (config.estimator.enabled) {
         if (config.estimator.r_x.has_value() != config.estimator.r_y.has_value()) {
             std::cerr << "Warning: only one of estimator.r_x / estimator.r_y is set; "
                          "R is derived from the GPS noise covariance instead.\n";
         }
-        Eigen::Matrix3d q_density = Eigen::Matrix3d::Zero();
-        q_density(0, 0) = config.estimator.q_x;
-        q_density(1, 1) = config.estimator.q_y;
-        q_density(2, 2) = config.estimator.q_theta;
-        Eigen::Matrix3d P0 = Eigen::Matrix3d::Zero();
-        P0(0, 0) = config.estimator.p0_x * config.estimator.p0_x;
-        P0(1, 1) = config.estimator.p0_y * config.estimator.p0_y;
-        P0(2, 2) = config.estimator.p0_theta * config.estimator.p0_theta;
         Eigen::Matrix2d R;
         if (config.estimator.r_x.has_value() && config.estimator.r_y.has_value()) {
             R = Eigen::Matrix2d::Zero();
@@ -548,8 +557,7 @@ int main(int argc, char** argv) {
         } else {
             R = gps_noise ? gps_noise->covariance() : Eigen::Matrix2d::Zero();
         }
-        estimator = std::make_unique<rsse::ExtendedKalmanFilter>(config.initial_state, P0,
-                                                                 q_density, R);
+        estimator = rsse::create_state_estimator(config.estimator, config.initial_state, R);
     }
 
     std::vector<rsse::TrajectoryPoint> trajectory;
