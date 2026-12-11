@@ -11,5 +11,6 @@
 !/test_gps_sensor.cpp
 !/test_noise_model.cpp
 !/test_observation_schedule.cpp
+!/test_process_noise.cpp
 !/test_simulator.cpp
 

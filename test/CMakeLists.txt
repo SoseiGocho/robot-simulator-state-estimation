@@ -102,3 +102,18 @@ add_test(
     NAME test_observation_schedule
     COMMAND test_observation_schedule
 )
+
+add_executable(test_process_noise
+    test_process_noise.cpp
+)
+
+target_link_libraries(test_process_noise
+    PRIVATE
+        robot_simulator_state_estimation_lib
+        GTest::gtest_main
+)
+
+add_test(
+    NAME test_process_noise
+    COMMAND test_process_noise
+)
