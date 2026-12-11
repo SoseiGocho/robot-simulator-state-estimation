@@ -5,6 +5,7 @@
 
 !/config.hpp
 !/csv_writer.hpp
+!/extended_kalman_filter.hpp
 !/gps_sensor.hpp
 !/motion_model.hpp
 !/noise_model.hpp
@@ -12,4 +13,5 @@
 !/observation_schedule.hpp
 !/process_noise.hpp
 !/simulator.hpp
+!/state_estimator.hpp
 !/type.hpp

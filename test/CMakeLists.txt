@@ -132,3 +132,18 @@ add_test(
     NAME test_noisy_simulator
     COMMAND test_noisy_simulator
 )
+
+add_executable(test_ekf
+    test_ekf.cpp
+)
+
+target_link_libraries(test_ekf
+    PRIVATE
+        robot_simulator_state_estimation_lib
+        GTest::gtest_main
+)
+
+add_test(
+    NAME test_ekf
+    COMMAND test_ekf
+)
