@@ -528,6 +528,10 @@ int main(int argc, char** argv) {
     // noise model (zero when GPS noise is disabled).
     std::unique_ptr<rsse::StateEstimator> estimator;
     if (config.estimator.enabled) {
+        if (config.estimator.r_x.has_value() != config.estimator.r_y.has_value()) {
+            std::cerr << "Warning: only one of estimator.r_x / estimator.r_y is set; "
+                         "R is derived from the GPS noise covariance instead.\n";
+        }
         Eigen::Matrix3d q_density = Eigen::Matrix3d::Zero();
         q_density(0, 0) = config.estimator.q_x;
         q_density(1, 1) = config.estimator.q_y;
