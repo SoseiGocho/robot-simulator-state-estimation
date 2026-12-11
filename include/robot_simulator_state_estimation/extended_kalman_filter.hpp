@@ -60,7 +60,13 @@ public:
 
         const Observation innovation = observation - H * x_;
         const Eigen::Matrix2d S = H * P_ * H.transpose() + R_;
-        const Eigen::Matrix<double, 3, 2> K = P_ * H.transpose() * S.inverse();
+        // K = P H^T S^-1 without inverting S: solve S K^T = H P (S and P are
+        // symmetric) with a complete orthogonal decomposition. This stays well
+        // defined for singular S (e.g. R = 0 with an exactly-known initial
+        // position): the minimum-norm solution gives K = 0, so the state and
+        // covariance stay unchanged when there is no uncertainty to trade.
+        const Eigen::Matrix<double, 3, 2> K =
+            S.completeOrthogonalDecomposition().solve(H * P_).transpose();
         x_ += K * innovation;
         P_ = (Eigen::Matrix3d::Identity() - K * H) * P_;
         P_ = 0.5 * (P_ + P_.transpose());  // symmetrize against round-off

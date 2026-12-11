@@ -78,6 +78,22 @@ TEST(ExtendedKalmanFilterTest, ExactObservationZeroNoise) {
     EXPECT_TRUE(ekf.covariance().allFinite());
 }
 
+// A singular innovation covariance must not produce NaN. With an exactly-known
+// initial position on both observed axes (P0 = diag(0, 0, *)) and R = 0, the
+// innovation covariance S = H P H^T + R is zero; there is no uncertainty to
+// trade, so the update keeps the state unchanged instead of emitting NaN.
+TEST(ExtendedKalmanFilterTest, SingularInnovationCovarianceStaysFinite) {
+    Eigen::Matrix3d P0 = Eigen::Matrix3d::Zero();
+    P0(2, 2) = 1.0;  // theta variance only; observed axes exactly known
+    rsse::ExtendedKalmanFilter ekf(rsse::State{1.0, 2.0, 0.3}, P0,
+                                   Eigen::Matrix3d::Zero(), Eigen::Matrix2d::Zero());
+    const rsse::Observation z{5.0, -3.0};  // disagrees with the state
+    ekf.update(z);
+    EXPECT_TRUE(ekf.state().allFinite());
+    EXPECT_TRUE(ekf.state().isApprox(rsse::State{1.0, 2.0, 0.3}, kTol));
+    EXPECT_TRUE(ekf.covariance().allFinite());
+}
+
 // Update reduces covariance and moves the state toward the observation.
 TEST(ExtendedKalmanFilterTest, UpdateCorrectsTowardObservation) {
     Eigen::Matrix2d R;
