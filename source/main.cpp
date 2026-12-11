@@ -2,7 +2,9 @@
 #include "robot_simulator_state_estimation/csv_writer.hpp"
 #include "robot_simulator_state_estimation/gps_sensor.hpp"
 #include "robot_simulator_state_estimation/noise_model.hpp"
+#include "robot_simulator_state_estimation/noisy_simulator.hpp"
 #include "robot_simulator_state_estimation/observation_schedule.hpp"
+#include "robot_simulator_state_estimation/process_noise.hpp"
 #include "robot_simulator_state_estimation/simulator.hpp"
 #include "robot_simulator_state_estimation/type.hpp"
 
@@ -36,6 +38,14 @@ void print_usage(const char* prog) {
         << "  --initial-theta <v>  initial theta [rad]    (default 0)\n"
         << "  --out <csv|none>     write CSV output       (default csv)\n"
         << "  --output <path>      output CSV path        (default output.csv)\n"
+        << "  --process-noise <on|off>\n"
+        << "                       perturb the true trajectory (default off)\n"
+        << "  --process-noise-sigma-x <val>\n"
+        << "                       x noise spectral density [m/sqrt(s)] (default 0.1)\n"
+        << "  --process-noise-sigma-y <val>\n"
+        << "                       y noise spectral density [m/sqrt(s)] (default 0.1)\n"
+        << "  --process-noise-sigma-theta <val>\n"
+        << "                       theta noise spectral density [rad/sqrt(s)] (default 0.1)\n"
         << "  --gps <on|off>       simulate GPS sensor    (default on)\n"
         << "  --gps-period <val>   GPS sampling period [s] (default 0.1)\n"
         << "  --gps-noise <on|off> add GPS noise          (default on)\n"
@@ -70,6 +80,10 @@ int main(int argc, char** argv) {
     std::optional<double> opt_init_theta;
     std::optional<bool> opt_out_csv;
     std::optional<std::string> opt_output_path;
+    std::optional<bool> opt_process_noise_enabled;
+    std::optional<double> opt_process_noise_sigma_x;
+    std::optional<double> opt_process_noise_sigma_y;
+    std::optional<double> opt_process_noise_sigma_theta;
     std::optional<bool> opt_gps_enabled;
     std::optional<double> opt_gps_period;
     std::optional<bool> opt_gps_noise_enabled;
@@ -210,6 +224,14 @@ int main(int argc, char** argv) {
             } else {
                 opt_output_path = argv[++i];
             }
+        } else if (arg == "--process-noise") {
+            opt_process_noise_enabled = require_on_off("--process-noise");
+        } else if (arg == "--process-noise-sigma-x") {
+            opt_process_noise_sigma_x = require_value("--process-noise-sigma-x");
+        } else if (arg == "--process-noise-sigma-y") {
+            opt_process_noise_sigma_y = require_value("--process-noise-sigma-y");
+        } else if (arg == "--process-noise-sigma-theta") {
+            opt_process_noise_sigma_theta = require_value("--process-noise-sigma-theta");
         } else if (arg == "--gps") {
             opt_gps_enabled = require_on_off("--gps");
         } else if (arg == "--gps-period") {
@@ -333,6 +355,18 @@ int main(int argc, char** argv) {
     if (opt_gps_output_path) {
         config.sensors.gps.output.path = *opt_gps_output_path;
     }
+    if (opt_process_noise_enabled) {
+        config.process_noise.enabled = *opt_process_noise_enabled;
+    }
+    if (opt_process_noise_sigma_x) {
+        config.process_noise.sigma_x = *opt_process_noise_sigma_x;
+    }
+    if (opt_process_noise_sigma_y) {
+        config.process_noise.sigma_y = *opt_process_noise_sigma_y;
+    }
+    if (opt_process_noise_sigma_theta) {
+        config.process_noise.sigma_theta = *opt_process_noise_sigma_theta;
+    }
 
     {
         const rsse::NoiseParamGivens noise_given{opt_gps_noise_sigma.has_value(),
@@ -354,7 +388,16 @@ int main(int argc, char** argv) {
         }
     }
 
-    rsse::Simulator simulator(config.simulation, config.initial_state);
+    // Process noise perturbs the true trajectory with feedback (the
+    // perturbed state is the starting point of the next step). It gets its
+    // own RNG instance, separate from the GPS observation-noise RNG.
+    std::unique_ptr<rsse::ProcessNoiseModel> process_noise;
+    if (config.process_noise.enabled) {
+        process_noise = rsse::create_process_noise_model(config.process_noise);
+    }
+    std::mt19937 process_rng(config.simulation.seed);
+    rsse::NoisySimulator noisy_sim(config.simulation, config.initial_state,
+                                   std::move(process_noise), process_rng);
 
     // GPS sensor machinery: the schedule decides when to observe, the sensor
     // produces the clean observation, and the noise model perturbs it. The
@@ -376,24 +419,24 @@ int main(int argc, char** argv) {
         static_cast<long>(std::lround(config.simulation.duration / config.simulation.dt));
     trajectory.reserve(static_cast<std::size_t>(n_steps) + 1);
 
-    // Record an observation at the current simulator state (with noise if
-    // configured). Called at t = 0 and whenever the schedule says due.
+    // Record an observation at the current (perturbed) simulator state (with
+    // noise if configured). Called at t = 0 and whenever the schedule says due.
     auto record_observation = [&](double time) {
-        rsse::Observation obs = gps_sensor.observe(simulator.state());
+        rsse::Observation obs = gps_sensor.observe(noisy_sim.state());
         if (gps_noise) {
             obs = gps_noise->apply(obs, gps_rng);
         }
         observations.push_back({time, obs});
     };
 
-    trajectory.push_back({0.0, simulator.state()});
+    trajectory.push_back({0.0, noisy_sim.state()});
     if (gps_schedule && gps_schedule->due(0.0)) {
         record_observation(0.0);
     }
     for (long k = 1; k <= n_steps; ++k) {
-        simulator.step(config.control);
+        noisy_sim.step(config.control);
         const double time = k * config.simulation.dt;
-        trajectory.push_back({time, simulator.state()});
+        trajectory.push_back({time, noisy_sim.state()});
         if (gps_schedule && gps_schedule->due(time)) {
             record_observation(time);
         }
