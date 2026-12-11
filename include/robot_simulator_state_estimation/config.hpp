@@ -38,6 +38,7 @@ struct SensorsConfig {
 // (P0 = diag(p0^2)).
 struct EstimatorConfig {
     bool enabled = false;
+    std::string type = "ekf";  // estimator selection: "ekf" or "kf"
     double q_x = 0.1;          // filter process noise spectral density [m/sqrt(s)] (x)
     double q_y = 0.1;          // filter process noise spectral density [m/sqrt(s)] (y)
     double q_theta = 0.1;      // filter process noise spectral density [rad/sqrt(s)]
@@ -105,6 +106,7 @@ struct ExperimentConfig {
 //   },
 //   "estimator": {
 //     "enabled": false,   // run the state estimator alongside the simulation
+//     "type": "ekf",      // estimator selection: "ekf" or "kf"
 //     // q_* are continuous-time noise spectral densities: the filter builds
 //     // Q = diag(q^2 * dt) on every predict call (must be >= 0).
 //     "q_x": 0.1,         // filter process noise spectral density for x [m/sqrt(s)]

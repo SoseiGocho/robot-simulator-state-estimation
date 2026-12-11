@@ -571,6 +571,39 @@ TEST(ExperimentConfigTest, EstimatorUnknownKeyRejected) {
                      R"({"estimator": {"q_z": 0.1}})", config, error));
     EXPECT_FALSE(rsse::parse_experiment_config_json(
                      R"({"estimator": {"output": {"fmt": "csv"}}})", config, error));
+    // "type" is a known key.
+    EXPECT_TRUE(rsse::parse_experiment_config_json(
+                     R"({"estimator": {"type": "kf"}})", config, error));
+}
+
+// Estimator type defaults to "ekf".
+TEST(ExperimentConfigTest, EstimatorTypeDefaultsToEkf) {
+    rsse::ExperimentConfig config;
+    EXPECT_EQ(config.estimator.type, "ekf");
+}
+
+// estimator.type is parsed and accepts "kf".
+TEST(ExperimentConfigTest, EstimatorTypeParsed) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    ASSERT_TRUE(rsse::parse_experiment_config_json(
+                    R"({"estimator": {"type": "kf"}})", config, error))
+        << error;
+    EXPECT_EQ(config.estimator.type, "kf");
+}
+
+// Validation: estimator.type must be "ekf" or "kf".
+TEST(ExperimentConfigTest, EstimatorTypeValidation) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    config.estimator.type = "ekf";
+    ASSERT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+    config.estimator.type = "kf";
+    ASSERT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+    config.estimator.type = "unkalman";
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    // The error message names the offending field.
+    EXPECT_NE(error.find("estimator.type"), std::string::npos) << error;
 }
 
 // Validation: q_* and p0_* must be finite and >= 0; r_* (when present) too.

@@ -354,8 +354,8 @@ bool parse_sensors(const json& sensors, ExperimentConfig& config, std::string& e
     return true;
 }
 
-// Parse the estimator section: "enabled", "q_x", "q_y", "q_theta", "r_x",
-// "r_y", "p0_x", "p0_y", "p0_theta", "output". The q_* values are
+// Parse the estimator section: "enabled", "type", "q_x", "q_y", "q_theta",
+// "r_x", "r_y", "p0_x", "p0_y", "p0_theta", "output". The q_* values are
 // continuous-time noise spectral densities; the values themselves are
 // validated by validate_experiment_config. r_x / r_y are optional and stored
 // as std::optional, so "unset" stays distinguishable from "set to 0"; when
@@ -365,13 +365,16 @@ bool parse_estimator(const json& est, EstimatorConfig& config, std::string& erro
     if (!require_object(est, "'estimator'", error)) {
         return false;
     }
-    static const std::vector<std::string> allowed = {"enabled", "q_x", "q_y", "q_theta",
+    static const std::vector<std::string> allowed = {"enabled", "type", "q_x", "q_y", "q_theta",
                                                      "r_x", "r_y",
                                                      "p0_x", "p0_y", "p0_theta", "output"};
     if (!reject_unknown_keys(est, allowed, error)) {
         return false;
     }
     if (!read_optional_bool(est, "enabled", config.enabled, error)) {
+        return false;
+    }
+    if (!read_optional_string(est, "type", config.type, error)) {
         return false;
     }
     if (!read_optional_number(est, "q_x", config.q_x, error)) {
@@ -525,6 +528,10 @@ bool validate_experiment_config(const ExperimentConfig& config, std::string& err
 
     // Estimator settings.
     const EstimatorConfig& est = config.estimator;
+    if (est.type != "ekf" && est.type != "kf") {
+        error = "estimator.type must be 'ekf' or 'kf'";
+        return false;
+    }
     if (!std::isfinite(est.q_x) || !(est.q_x >= 0.0)) {
         error = "estimator.q_x must be a non-negative finite number";
         return false;
