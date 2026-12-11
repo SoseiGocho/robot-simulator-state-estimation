@@ -111,7 +111,7 @@
   - `struct ProcessNoiseConfig { bool enabled = false; double sigma_x = 0.1; double sigma_y = 0.1; double sigma_theta = 0.1; }`（type.hpp。既定 0.1 は dt=0.01 で 1 歩あたり ~0.01 相当の暫定案）
   - `inline std::unique_ptr<ProcessNoiseModel> create_process_noise_model(const ProcessNoiseConfig& config)`
 
-- [ ] **Step 1: 失敗するテストを書く**
+- [x] **Step 1: 失敗するテストを書く**
 
 `test/test_process_noise.cpp` を新規作成する。既存 `test_noise_model.cpp` と同じスタイル（`namespace rsse = robot_simulator_state_estimation;`、`kSeed` 定数、`kTol`）。最低限次のテストを置く:
 
@@ -160,25 +160,25 @@ TEST(ProcessNoiseFactoryTest, CreatesGaussianModel) {
 
 `kDt` はテスト内の定数（例 `constexpr double kDt = 0.01;`）。`SameSeedReproduces` / `PerComponentStdMatches` は既存ノイズテストの同名テストを 3D に拡張した形にする。
 
-- [ ] **Step 2: ビルドして RED を確認する**
+- [x] **Step 2: ビルドして RED を確認する**
 
 `test/CMakeLists.txt` に `test_process_noise` の `add_executable` / `target_link_libraries`（`robot_simulator_state_estimation_lib`, `GTest::gtest_main`）/ `add_test` を追加し、`test/.gitignore` に `!/test_process_noise.cpp` を追記する。
 
 Run: `cmake --preset debug && cmake --build --preset debug --parallel --target test_process_noise && ctest --preset debug -R test_process_noise`
 Expected: コンパイルエラー（`process_noise.hpp` / `GaussianProcessNoise` 未定義）— valid な RED
 
-- [ ] **Step 3: 実装する**
+- [x] **Step 3: 実装する**
 
 `type.hpp` の `NoiseConfig` の直後に `ProcessNoiseConfig` を追加する（コメントも既存の書式に合わせる）。`sigma_*` の既定 0.01 は暫定案。
 
 `process_noise.hpp` を新規作成する。`noise_model.hpp` と同じ include・namespace・doc comment スタイル。`ProcessNoiseModel`（純virtual、`~ProcessNoiseModel() = default`）、`GaussianProcessNoise`（コンストラクタで `!(x >= 0.0)` 検証、`apply(state, dt, rng)` は σ>0 の成分だけ `std::normal_distribution<double> dist(0.0, sigma * std::sqrt(dt))` を作って加算・順序 x→y→θ、`covariance(dt)` は対角行列 `diag(σ²·dt)`）、`create_process_noise_model`（`GaussianProcessNoise` を返す inline 関数）を置く。`#include "robot_simulator_state_estimation/type.hpp"` と `<Eigen/Dense>`, `<memory>`, `<random>`, `<stdexcept>`, `<cmath>`。
 
-- [ ] **Step 4: ビルドして GREEN を確認する**
+- [x] **Step 4: ビルドして GREEN を確認する**
 
 Run: `cmake --build --preset debug --parallel --target test_process_noise && ctest --preset debug -R test_process_noise`
 Expected: PASS
 
-- [ ] **Step 5: コミットする**
+- [x] **Step 5: コミットする**
 
 ```bash
 git add include/robot_simulator_state_estimation/process_noise.hpp \
@@ -199,7 +199,7 @@ git commit -m "[add] Add ProcessNoiseModel interface and Gaussian process noise.
 
 `Simulator` は決定論的なまま。ノイズを内部に持たせず、外部から摂動後の状態を書き込めるようにするのが目的の変更。これにより `NoisySimulator`（Task 3）がフィードバック摂動を実現できる。
 
-- [ ] **Step 1: 失敗するテストを書く**
+- [x] **Step 1: 失敗するテストを書く**
 
 `test/test_simulator.cpp` に追加する:
 
@@ -218,21 +218,21 @@ TEST(SimulatorTest, SetStateChangesTrajectory) {
 }
 ```
 
-- [ ] **Step 2: ビルドして RED を確認する**
+- [x] **Step 2: ビルドして RED を確認する**
 
 Run: `cmake --preset debug && cmake --build --preset debug --parallel --target test_simulator && ctest --preset debug -R test_simulator`
 Expected: コンパイルエラー（`set_state` 未定義）— valid な RED
 
-- [ ] **Step 3: 実装する**
+- [x] **Step 3: 実装する**
 
 `simulator.hpp` の `state()` の直後に `void set_state(const State& state) { state_ = state; }` を追加する。doc comment に「内部状態を外部から設定する（プロセスノイズのフィードバック書き戻し用）」と書く。
 
-- [ ] **Step 4: ビルドして GREEN を確認する**
+- [x] **Step 4: ビルドして GREEN を確認する**
 
 Run: `cmake --build --preset debug --parallel --target test_simulator && ctest --preset debug -R test_simulator`
 Expected: PASS
 
-- [ ] **Step 5: コミットする**
+- [x] **Step 5: コミットする**
 
 ```bash
 git add include/robot_simulator_state_estimation/simulator.hpp test/test_simulator.cpp
@@ -249,7 +249,7 @@ git commit -m "[add] Add set_state to Simulator for external feedback."
 - Consumes: `ProcessNoiseModel` / `GaussianProcessNoise`（Task 1）、`Simulator`（Task 2 の `set_state` 付き）、`detail::normalize_angle`（既存 `motion_model.hpp`）
 - Produces: `class NoisySimulator` — コンストラクタ `NoisySimulator(const SimulationConfig& config, const State& initial_state, std::unique_ptr<ProcessNoiseModel> process_noise, std::mt19937& rng)`、`void step(const Control& control)`、`State state() const`
 
-- [ ] **Step 1: 失敗するテストを書く**
+- [x] **Step 1: 失敗するテストを書く**
 
 `test/test_noisy_simulator.cpp` を新規作成する。`test/CMakeLists.txt` と `test/.gitignore` を Task 1 と同じ要領で拡張する。
 
@@ -282,12 +282,12 @@ TEST(NoisySimulatorTest, ZeroSigmasStayDeterministic) { /* ... */ }
 
 `NullNoiseMatchesSimulator` の `new std::mt19937` はリークするがテスト内限りの簡潔さとして許容（`unique_ptr` で包んでもよい）。
 
-- [ ] **Step 2: ビルドして RED を確認する**
+- [x] **Step 2: ビルドして RED を確認する**
 
 Run: `cmake --build --preset debug --parallel --target test_noisy_simulator && ctest --preset debug -R test_noisy_simulator`
 Expected: コンパイルエラー（`NoisySimulator` 未定義）— valid な RED
 
-- [ ] **Step 3: 実装する**
+- [x] **Step 3: 実装する**
 
 `noisy_simulator.hpp` を新規作成する。メンバは `Simulator simulator_`、`double dt_`、`std::unique_ptr<ProcessNoiseModel> process_noise_`（null 可）、`std::mt19937* rng_`（非所有・呼び出し側が生存保証）。`step()` は設計決定の挙動仕書の通り:
 
@@ -305,12 +305,12 @@ State state() const { return simulator_.state(); }
 
 `simulator.hpp` と `motion_model.hpp` を include する（`detail::normalize_angle` のため）。コンストラクタは `simulator_(config, initial_state)`、`dt_(config.dt)` で初期化。doc comment に「`process_noise` は null 可（無効）」「`rng` は非所有、このオブジェクトより長生きすること」を書く。
 
-- [ ] **Step 4: ビルドして GREEN を確認する**
+- [x] **Step 4: ビルドして GREEN を確認する**
 
 Run: `cmake --build --preset debug --parallel --target test_noisy_simulator && ctest --preset debug -R test_noisy_simulator`
 Expected: PASS
 
-- [ ] **Step 5: コミットする**
+- [x] **Step 5: コミットする**
 
 ```bash
 git add include/robot_simulator_state_estimation/noisy_simulator.hpp \
@@ -330,7 +330,7 @@ git commit -m "[add] Add NoisySimulator wrapper with feedback process noise."
 - Consumes: `ProcessNoiseConfig`（Task 1）
 - Produces: JSON キー `process_noise.{enabled,sigma_x,sigma_y,sigma_theta}` の受理、`ExperimentConfig::process_noise`
 
-- [ ] **Step 1: 失敗するテストを書く**
+- [x] **Step 1: 失敗するテストを書く**
 
 `test/test_config.cpp` に追加する:
 
@@ -369,12 +369,12 @@ TEST(ExperimentConfigTest, ProcessNoiseValidation) {
 
 既存の「未知トップレベルキー拒否」テストに `"process_noise"` が受理されるケースと、typo（`"process_noisee"`）が拒否されるケースを 1 行ずつ追加する。
 
-- [ ] **Step 2: ビルドして RED を確認する**
+- [x] **Step 2: ビルドして RED を確認する**
 
 Run: `cmake --build --preset debug --parallel --target test_config && ctest --preset debug -R test_config`
 Expected: FAIL（`process_noise` は未知トップレベルキーとして拒否される）
 
-- [ ] **Step 3: 実装する**
+- [x] **Step 3: 実装する**
 
 `config.hpp`: `ExperimentConfig` に `ProcessNoiseConfig process_noise;` を追加（`sensors` の前でも後でもよいが、コメントの書式を合わせる）。スキーマコメントのトップレベルに `"process_noise": { "enabled": false, "sigma_x": 0.1, "sigma_y": 0.1, "sigma_theta": 0.1 }` を追記し、`allowed_top` の説明にも触れる。σ は連続時間の noise spectral density である旨をコメントに明記する。
 
@@ -383,12 +383,12 @@ Expected: FAIL（`process_noise` は未知トップレベルキーとして拒�
 - `parse_experiment_config_json` の `allowed_top` に `"process_noise"` を追加し、`document.find("process_noise")` で `parse_process_noise` を呼ぶ（`parsed` に対して）。
 - `validate_experiment_config` に 3 つの σ の有限性・非負チェックを追加（エラーメッセージは `"process_noise.sigma_x must be a non-negative finite number"` の形、既存 GPS ノイズチェックと同じ文型）。
 
-- [ ] **Step 4: ビルドして GREEN を確認する**
+- [x] **Step 4: ビルドして GREEN を確認する**
 
 Run: `cmake --build --preset debug --parallel --target test_config && ctest --preset debug -R test_config`
 Expected: PASS
 
-- [ ] **Step 5: コミットする**
+- [x] **Step 5: コミットする**
 
 ```bash
 git add library/config.cpp include/robot_simulator_state_estimation/config.hpp test/test_config.cpp
@@ -406,7 +406,7 @@ git commit -m "[add] Add process_noise keys to experiment config schema."
 
 CLI に自動テストはない（main.cpp のテスト実行ファイルなし）ため、手動検証する。
 
-- [ ] **Step 1: 実装する**
+- [x] **Step 1: 実装する**
 
 既存のパターンに合わせる:
 - `std::optional<bool> opt_process_noise_enabled;` と `std::optional<double> opt_process_noise_sigma_x / _y / _theta;` を宣言。
@@ -417,12 +417,12 @@ CLI に自動テストはない（main.cpp のテスト実行ファイルなし�
 - ループは `noisy_sim.step(config.control);` の後に `noisy_sim.state()` を軌道・観測に使う。`record_observation` は `gps_sensor.observe(noisy_sim.state())` を見る形に変更（`simulator.state()` 参照を置き換え）。`t=0` の初期軌道点は `noisy_sim.state()`（初期状態・摂動前）。
 - サマリ行は従来どおり（軌道点数・GPS 観測数）。
 
-- [ ] **Step 2: ビルドする**
+- [x] **Step 2: ビルドする**
 
 Run: `cmake --build --preset debug --parallel`
 Expected: 成功
 
-- [ ] **Step 3: 手動検証する**
+- [x] **Step 3: 手動検証する**
 
 ```bash
 # 既定（プロセスノイズオフ）は従来の出力と一致すること（回帰確認）
@@ -437,7 +437,7 @@ Expected: 成功
 ./build/debug/robot_simulator_state_estimation --process-noise on --gps off --duration 2 --out none
 ```
 
-- [ ] **Step 4: コミットする**
+- [x] **Step 4: コミットする**
 
 ```bash
 git add source/main.cpp
