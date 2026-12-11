@@ -70,11 +70,22 @@ TEST(NoisySimulatorTest, ThetaStaysWrapped) {
                                std::make_unique<rsse::GaussianProcessNoise>(0.0, 0.0, 5.0),
                                rng);
     const rsse::Control u{1.0, 0.2};
+    double prev_theta = 0.0;  // initial theta of State::Zero()
+    int wrap_events = 0;
     for (int k = 0; k < 1000; ++k) {
         noisy.step(u);
-        EXPECT_GE(noisy.state()[2], -kPi);
-        EXPECT_LE(noisy.state()[2], kPi);
+        const double theta = noisy.state()[2];
+        EXPECT_GE(theta, -kPi);
+        EXPECT_LE(theta, kPi);
+        // A wrap shows up as a jump of more than pi between consecutive
+        // samples (one step's noise is far smaller). Counting them keeps the
+        // test from passing vacuously if the wrap never fires.
+        if (std::abs(theta - prev_theta) > kPi) {
+            ++wrap_events;
+        }
+        prev_theta = theta;
     }
+    EXPECT_GT(wrap_events, 0);
 }
 
 // All-zero sigmas: randomness is not consumed, trajectory stays deterministic.

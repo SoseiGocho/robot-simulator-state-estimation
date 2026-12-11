@@ -122,6 +122,30 @@ TEST(GaussianProcessNoiseTest, PerComponentStdMatches) {
     EXPECT_NEAR(sample_stddev(thetas), std_theta, 0.05 * std_theta);
 }
 
+// Components consume randomness in the fixed order x -> y -> theta (the
+// behavior contract, for cross-version reproducibility of saved data): each
+// component's perturbation equals the corresponding sequential draw from a
+// fresh RNG, with one distribution per component.
+TEST(GaussianProcessNoiseTest, DrawOrderIsXThenYThenTheta) {
+    constexpr double kSigmaX = 0.1;
+    constexpr double kSigmaY = 0.2;
+    constexpr double kSigmaTheta = 0.3;
+    rsse::GaussianProcessNoise noise(kSigmaX, kSigmaY, kSigmaTheta);
+    std::mt19937 rng(kSeed);
+    const rsse::State state{1.0, -2.0, 0.5};
+
+    const rsse::State out = noise.apply(state, kDt, rng);
+
+    // Mirror the contract with a fresh RNG: draw x, then y, then theta.
+    std::mt19937 fresh(kSeed);
+    std::normal_distribution<double> dist_x(0.0, kSigmaX * std::sqrt(kDt));
+    std::normal_distribution<double> dist_y(0.0, kSigmaY * std::sqrt(kDt));
+    std::normal_distribution<double> dist_theta(0.0, kSigmaTheta * std::sqrt(kDt));
+    EXPECT_DOUBLE_EQ(out[0], state[0] + dist_x(fresh));
+    EXPECT_DOUBLE_EQ(out[1], state[1] + dist_y(fresh));
+    EXPECT_DOUBLE_EQ(out[2], state[2] + dist_theta(fresh));
+}
+
 // A negative or NaN sigma is a programming error and is rejected (per
 // component).
 TEST(GaussianProcessNoiseTest, InvalidSigmaThrows) {
