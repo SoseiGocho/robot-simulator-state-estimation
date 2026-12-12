@@ -1,5 +1,6 @@
 """Tests for run_experiment.py."""
 import argparse
+from pathlib import Path
 
 import run_experiment
 
@@ -8,8 +9,18 @@ def make_args(**overrides):
     """Build an argparse.Namespace with every attribute defaulting to None."""
     base = dict(config=None, v=None, w=None, dt=None, duration=None, seed=None,
                 initial_x=None, initial_y=None, initial_theta=None,
+                out=None,
+                process_noise=None, process_noise_sigma_x=None,
+                process_noise_sigma_y=None, process_noise_sigma_theta=None,
                 gps=None, gps_period=None, gps_noise=None, gps_noise_type=None,
-                gps_noise_sigma=None, gps_noise_range=None)
+                gps_noise_sigma=None, gps_noise_range=None,
+                gps_noise_spike_probability=None, gps_noise_spike_sigma=None,
+                gps_out=None,
+                estimator=None, estimator_type=None,
+                estimator_q_x=None, estimator_q_y=None, estimator_q_theta=None,
+                estimator_r_x=None, estimator_r_y=None,
+                estimator_p0_x=None, estimator_p0_y=None, estimator_p0_theta=None,
+                estimator_out=None)
     base.update(overrides)
     return argparse.Namespace(**base)
 
@@ -106,3 +117,125 @@ def test_effective_config_is_reproducible():
     for param, needed in required_type.items():
         if param in noise:
             assert needed in types
+
+
+def _has_pair(cmd, flag, value):
+    """True if *cmd* contains *flag* immediately followed by *value*."""
+    return any(cmd[i] == flag and i + 1 < len(cmd) and cmd[i + 1] == value
+               for i in range(len(cmd)))
+
+
+# Every new flag with a distinctive value, as (flag, value) pairs.
+_NEW_FLAG_PAIRS = [
+    ("--out", "none"),
+    ("--process-noise", "on"),
+    ("--process-noise-sigma-x", "0.5"),
+    ("--process-noise-sigma-y", "0.6"),
+    ("--process-noise-sigma-theta", "0.7"),
+    ("--gps-noise-spike-probability", "0.1"),
+    ("--gps-noise-spike-sigma", "2.0"),
+    ("--gps-out", "none"),
+    ("--estimator", "on"),
+    ("--estimator-type", "kf"),
+    ("--estimator-q-x", "0.2"),
+    ("--estimator-q-y", "0.3"),
+    ("--estimator-q-theta", "0.4"),
+    ("--estimator-r-x", "0.15"),
+    ("--estimator-r-y", "0.25"),
+    ("--estimator-p0-x", "1.5"),
+    ("--estimator-p0-y", "2.5"),
+    ("--estimator-p0-theta", "0.75"),
+    ("--estimator-out", "none"),
+]
+
+_NEW_FLAG_OVERRIDES = dict(
+    out="none",
+    process_noise="on",
+    process_noise_sigma_x=0.5,
+    process_noise_sigma_y=0.6,
+    process_noise_sigma_theta=0.7,
+    gps_noise_spike_probability=0.1,
+    gps_noise_spike_sigma=2.0,
+    gps_out="none",
+    estimator="on",
+    estimator_type="kf",
+    estimator_q_x=0.2,
+    estimator_q_y=0.3,
+    estimator_q_theta=0.4,
+    estimator_r_x=0.15,
+    estimator_r_y=0.25,
+    estimator_p0_x=1.5,
+    estimator_p0_y=2.5,
+    estimator_p0_theta=0.75,
+    estimator_out="none",
+)
+
+
+def test_build_command_passes_new_flags_only_when_given():
+    cmd = run_experiment.build_command(Path("/bin/true"),
+                                       make_args(**_NEW_FLAG_OVERRIDES),
+                                       Path("/tmp/run"))
+    for flag, value in _NEW_FLAG_PAIRS:
+        assert _has_pair(cmd, flag, value), f"missing {flag} {value} in {cmd}"
+
+    # Unset flags must not appear at all.
+    cmd = run_experiment.build_command(Path("/bin/true"), make_args(),
+                                       Path("/tmp/run"))
+    for flag, _ in _NEW_FLAG_PAIRS:
+        assert flag not in cmd, f"unexpected {flag} in {cmd}"
+
+
+def test_build_command_forces_estimator_output_into_run_dir():
+    # --estimator-output is not a runner flag; the command always forces it
+    # into the run directory, like --output and --gps-output.
+    cmd = run_experiment.build_command(Path("/bin/true"), make_args(),
+                                       Path("/tmp/run"))
+    assert _has_pair(cmd, "--estimator-output", "/tmp/run/estimate.csv")
+
+
+def test_build_effective_config_maps_new_overrides():
+    # spike parameters survive pruning only with "spike" in types.
+    args = make_args(gps_noise_type="spike", **_NEW_FLAG_OVERRIDES)
+    cfg = run_experiment.build_effective_config(args)
+
+    assert cfg["output"]["format"] == "none"
+
+    pn = cfg["process_noise"]
+    assert pn["enabled"] is True
+    assert pn["sigma_x"] == 0.5
+    assert pn["sigma_y"] == 0.6
+    assert pn["sigma_theta"] == 0.7
+
+    noise = cfg["sensors"]["gps"]["noise"]
+    assert noise["spike_probability"] == 0.1
+    assert noise["spike_sigma"] == 2.0
+    assert cfg["sensors"]["gps"]["output"]["format"] == "none"
+
+    est = cfg["estimator"]
+    assert est["enabled"] is True
+    assert est["type"] == "kf"
+    assert est["q_x"] == 0.2
+    assert est["q_y"] == 0.3
+    assert est["q_theta"] == 0.4
+    assert est["r_x"] == 0.15
+    assert est["r_y"] == 0.25
+    assert est["p0_x"] == 1.5
+    assert est["p0_y"] == 2.5
+    assert est["p0_theta"] == 0.75
+    assert est["output"]["format"] == "none"
+
+
+def test_r_stays_absent_when_not_given():
+    # No r flags at all: neither key may exist ("unset" means "derive R from
+    # the GPS noise covariance").
+    cfg = run_experiment.build_effective_config(make_args(estimator="on"))
+    est = cfg["estimator"]
+    assert "r_x" not in est
+    assert "r_y" not in est
+
+    # Only r_x given: the runner must not fabricate r_y in the saved config.
+    cfg = run_experiment.build_effective_config(
+        make_args(estimator="on", estimator_r_x=0.15))
+    est = cfg["estimator"]
+    assert est["r_x"] == 0.15
+    assert "r_y" not in est

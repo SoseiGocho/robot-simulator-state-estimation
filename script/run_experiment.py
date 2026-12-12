@@ -2,11 +2,11 @@
 """Run the robot simulator and save outputs to a timestamped directory.
 
 Each invocation creates a directory named with the current timestamp under
-``runs/`` (configurable via ``--runs-dir``). The simulator's trajectory CSV
-and GPS observation CSV are written into that directory, together with a log
-of the command and its output. The effective configuration (base config file
-merged with CLI overrides) is always saved as ``config.json`` for
-reproducibility.
+``runs/`` (configurable via ``--runs-dir``). The simulator's trajectory CSV,
+GPS observation CSV, and (when the estimator is enabled) estimate CSV are
+written into that directory, together with a log of the command and its
+output. The effective configuration (base config file merged with CLI
+overrides) is always saved as ``config.json`` for reproducibility.
 """
 from __future__ import annotations
 
@@ -160,6 +160,20 @@ def build_effective_config(args: argparse.Namespace) -> dict:
     if args.initial_theta is not None:
         init["theta"] = args.initial_theta
 
+    out = config.setdefault("output", {})
+    if args.out is not None:
+        out["format"] = args.out
+
+    pn = config.setdefault("process_noise", {})
+    if args.process_noise is not None:
+        pn["enabled"] = args.process_noise == "on"
+    if args.process_noise_sigma_x is not None:
+        pn["sigma_x"] = args.process_noise_sigma_x
+    if args.process_noise_sigma_y is not None:
+        pn["sigma_y"] = args.process_noise_sigma_y
+    if args.process_noise_sigma_theta is not None:
+        pn["sigma_theta"] = args.process_noise_sigma_theta
+
     gps = config.setdefault("sensors", {}).setdefault("gps", {})
     if args.gps is not None:
         gps["enabled"] = args.gps == "on"
@@ -174,6 +188,40 @@ def build_effective_config(args: argparse.Namespace) -> dict:
         noise["sigma"] = args.gps_noise_sigma
     if args.gps_noise_range is not None:
         noise["range"] = args.gps_noise_range
+    if args.gps_noise_spike_probability is not None:
+        noise["spike_probability"] = args.gps_noise_spike_probability
+    if args.gps_noise_spike_sigma is not None:
+        noise["spike_sigma"] = args.gps_noise_spike_sigma
+    gps_out = gps.setdefault("output", {})
+    if args.gps_out is not None:
+        gps_out["format"] = args.gps_out
+
+    est = config.setdefault("estimator", {})
+    if args.estimator is not None:
+        est["enabled"] = args.estimator == "on"
+    if args.estimator_type is not None:
+        est["type"] = args.estimator_type
+    if args.estimator_q_x is not None:
+        est["q_x"] = args.estimator_q_x
+    if args.estimator_q_y is not None:
+        est["q_y"] = args.estimator_q_y
+    if args.estimator_q_theta is not None:
+        est["q_theta"] = args.estimator_q_theta
+    # r_x / r_y are only written when given: "unset" means "derive R from the
+    # GPS noise covariance", so the key must stay absent otherwise.
+    if args.estimator_r_x is not None:
+        est["r_x"] = args.estimator_r_x
+    if args.estimator_r_y is not None:
+        est["r_y"] = args.estimator_r_y
+    if args.estimator_p0_x is not None:
+        est["p0_x"] = args.estimator_p0_x
+    if args.estimator_p0_y is not None:
+        est["p0_y"] = args.estimator_p0_y
+    if args.estimator_p0_theta is not None:
+        est["p0_theta"] = args.estimator_p0_theta
+    est_out = est.setdefault("output", {})
+    if args.estimator_out is not None:
+        est_out["format"] = args.estimator_out
 
     # Drop parameters whose type is not listed, so the saved config can be
     # re-run through the C++ parser (which checks key presence vs. types).
@@ -213,9 +261,50 @@ def build_command(binary: Path, args: argparse.Namespace, run_dir: Path) -> list
         cmd.extend(["--gps-noise-sigma", str(args.gps_noise_sigma)])
     if args.gps_noise_range is not None:
         cmd.extend(["--gps-noise-range", str(args.gps_noise_range)])
+    if args.out is not None:
+        cmd.extend(["--out", args.out])
+    if args.process_noise is not None:
+        cmd.extend(["--process-noise", args.process_noise])
+    if args.process_noise_sigma_x is not None:
+        cmd.extend(["--process-noise-sigma-x", str(args.process_noise_sigma_x)])
+    if args.process_noise_sigma_y is not None:
+        cmd.extend(["--process-noise-sigma-y", str(args.process_noise_sigma_y)])
+    if args.process_noise_sigma_theta is not None:
+        cmd.extend(["--process-noise-sigma-theta", str(args.process_noise_sigma_theta)])
+    if args.gps_noise_spike_probability is not None:
+        cmd.extend(["--gps-noise-spike-probability", str(args.gps_noise_spike_probability)])
+    if args.gps_noise_spike_sigma is not None:
+        cmd.extend(["--gps-noise-spike-sigma", str(args.gps_noise_spike_sigma)])
+    if args.gps_out is not None:
+        cmd.extend(["--gps-out", args.gps_out])
+    if args.estimator is not None:
+        cmd.extend(["--estimator", args.estimator])
+    if args.estimator_type is not None:
+        cmd.extend(["--estimator-type", args.estimator_type])
+    if args.estimator_q_x is not None:
+        cmd.extend(["--estimator-q-x", str(args.estimator_q_x)])
+    if args.estimator_q_y is not None:
+        cmd.extend(["--estimator-q-y", str(args.estimator_q_y)])
+    if args.estimator_q_theta is not None:
+        cmd.extend(["--estimator-q-theta", str(args.estimator_q_theta)])
+    if args.estimator_r_x is not None:
+        cmd.extend(["--estimator-r-x", str(args.estimator_r_x)])
+    if args.estimator_r_y is not None:
+        cmd.extend(["--estimator-r-y", str(args.estimator_r_y)])
+    if args.estimator_p0_x is not None:
+        cmd.extend(["--estimator-p0-x", str(args.estimator_p0_x)])
+    if args.estimator_p0_y is not None:
+        cmd.extend(["--estimator-p0-y", str(args.estimator_p0_y)])
+    if args.estimator_p0_theta is not None:
+        cmd.extend(["--estimator-p0-theta", str(args.estimator_p0_theta)])
+    if args.estimator_out is not None:
+        cmd.extend(["--estimator-out", args.estimator_out])
     # Force CSV output into the run directory (overrides config file values).
     cmd.extend(["--output", str(run_dir / "output.csv")])
     cmd.extend(["--gps-output", str(run_dir / "gps.csv")])
+    # The estimator output path is not a runner flag; force it like the two
+    # above (harmless when the estimator is disabled).
+    cmd.extend(["--estimator-output", str(run_dir / "estimate.csv")])
     return cmd
 
 
@@ -232,15 +321,50 @@ def main(argv=None) -> int:
     parser.add_argument("--initial-x", type=float, help="Initial x [m]")
     parser.add_argument("--initial-y", type=float, help="Initial y [m]")
     parser.add_argument("--initial-theta", type=float, help="Initial theta [rad]")
+    parser.add_argument("--out", choices=["csv", "none"], help="Write trajectory CSV")
+    parser.add_argument("--process-noise", choices=["on", "off"],
+                        help="Perturb the true trajectory with process noise")
+    parser.add_argument("--process-noise-sigma-x", type=float,
+                        help="Process noise spectral density for x [m/sqrt(s)]")
+    parser.add_argument("--process-noise-sigma-y", type=float,
+                        help="Process noise spectral density for y [m/sqrt(s)]")
+    parser.add_argument("--process-noise-sigma-theta", type=float,
+                        help="Process noise spectral density for theta [rad/sqrt(s)]")
     parser.add_argument("--gps", choices=["on", "off"], help="Simulate GPS sensor")
     parser.add_argument("--gps-period", type=float, help="GPS sampling period [s]")
     parser.add_argument("--gps-noise", choices=["on", "off"], help="Add GPS noise")
     parser.add_argument(
         "--gps-noise-type",
-        help="Noise types joined by '+' (gaussian, uniform)",
+        help="Noise types joined by '+' (gaussian, uniform, spike)",
     )
     parser.add_argument("--gps-noise-sigma", type=float, help="Gaussian std [m]")
     parser.add_argument("--gps-noise-range", type=float, help="Uniform half-width [m]")
+    parser.add_argument("--gps-noise-spike-probability", type=float,
+                        help="Spike probability")
+    parser.add_argument("--gps-noise-spike-sigma", type=float, help="Spike std [m]")
+    parser.add_argument("--gps-out", choices=["csv", "none"], help="Write GPS CSV output")
+    parser.add_argument("--estimator", choices=["on", "off"],
+                        help="Run the state estimator")
+    parser.add_argument("--estimator-type", choices=["ekf", "kf"],
+                        help="Estimator type")
+    parser.add_argument("--estimator-q-x", type=float,
+                        help="Estimator process noise spectral density for x [m/sqrt(s)]")
+    parser.add_argument("--estimator-q-y", type=float,
+                        help="Estimator process noise spectral density for y [m/sqrt(s)]")
+    parser.add_argument("--estimator-q-theta", type=float,
+                        help="Estimator process noise spectral density for theta [rad/sqrt(s)]")
+    parser.add_argument("--estimator-r-x", type=float,
+                        help="Observation std for x [m] (default: GPS noise covariance)")
+    parser.add_argument("--estimator-r-y", type=float,
+                        help="Observation std for y [m] (default: GPS noise covariance)")
+    parser.add_argument("--estimator-p0-x", type=float,
+                        help="Initial estimate std for x [m]")
+    parser.add_argument("--estimator-p0-y", type=float,
+                        help="Initial estimate std for y [m]")
+    parser.add_argument("--estimator-p0-theta", type=float,
+                        help="Initial estimate std for theta [rad]")
+    parser.add_argument("--estimator-out", choices=["csv", "none"],
+                        help="Write estimate CSV output")
     parser.add_argument(
         "--runs-dir",
         default=None,
