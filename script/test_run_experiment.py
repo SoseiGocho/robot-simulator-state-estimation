@@ -2,6 +2,8 @@
 import argparse
 from pathlib import Path
 
+import pytest
+
 import run_experiment
 
 
@@ -106,17 +108,43 @@ def test_prune_removes_inactive_noise_params():
     assert "spike_sigma" not in noise
 
 
+# Each GPS noise parameter and the type it requires. Mirrors the C++ rule
+# that a parameter key whose type is missing from "types" is rejected.
+_PARAM_TYPES = {"sigma": "gaussian", "range": "uniform",
+                "spike_probability": "spike", "spike_sigma": "spike"}
+
+
+def _assert_noise_params_consistent(noise):
+    """Every parameter present must have its type listed in "types"."""
+    for param, needed in _PARAM_TYPES.items():
+        if param in noise:
+            assert needed in noise["types"], (
+                f"{param} present but {needed!r} not in types "
+                f"{noise['types']}: the C++ parser would reject this config"
+            )
+
+
 def test_effective_config_is_reproducible():
     cfg = run_experiment.build_effective_config(make_args())
+    _assert_noise_params_consistent(cfg["sensors"]["gps"]["noise"])
+
+
+@pytest.mark.parametrize("types_str", [
+    "gaussian", "uniform", "spike",
+    "gaussian+uniform", "gaussian+spike", "uniform+spike",
+    "gaussian+uniform+spike",
+])
+def test_effective_config_is_reproducible_for_each_noise_type(types_str):
+    # The invariant must hold for every noise-type combination the runner
+    # accepts, not just the default: a saved config that still carries an
+    # inactive parameter fails on re-run (check_noise_param_consistency).
+    cfg = run_experiment.build_effective_config(
+        make_args(gps_noise_type=types_str))
     noise = cfg["sensors"]["gps"]["noise"]
-    types = noise["types"]
-    # Every noise parameter present in the saved config must have its type
-    # listed, or the C++ parser rejects the config on re-run.
-    required_type = {"sigma": "gaussian", "range": "uniform",
-                     "spike_probability": "spike", "spike_sigma": "spike"}
-    for param, needed in required_type.items():
-        if param in noise:
-            assert needed in types
+    # Guard against a vacuous pass: the CLI types string must reach the
+    # config, or the invariant would hold trivially for the wrong types.
+    assert noise["types"] == types_str.split("+")
+    _assert_noise_params_consistent(noise)
 
 
 def _has_pair(cmd, flag, value):
