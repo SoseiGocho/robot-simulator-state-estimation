@@ -32,6 +32,12 @@ DEFAULT_CONFIG: dict = {
         "format": "csv",
         "path": "output.csv",
     },
+    "process_noise": {
+        "enabled": False,
+        "sigma_x": 0.1,
+        "sigma_y": 0.1,
+        "sigma_theta": 0.1,
+    },
     "sensors": {
         "gps": {
             "enabled": True,
@@ -41,11 +47,29 @@ DEFAULT_CONFIG: dict = {
                 "types": ["gaussian"],
                 "sigma": 0.1,
                 "range": 0.2,
+                "spike_probability": 0.05,
+                "spike_sigma": 1.0,
             },
             "output": {
                 "format": "csv",
                 "path": "gps.csv",
             },
+        },
+    },
+    "estimator": {
+        "enabled": False,
+        "type": "ekf",
+        "q_x": 0.1,
+        "q_y": 0.1,
+        "q_theta": 0.1,
+        "p0_x": 1.0,
+        "p0_y": 1.0,
+        "p0_theta": 0.5,
+        # r_x / r_y are intentionally absent: "unset" means "derive R from
+        # the GPS noise covariance", so they must not be written explicitly.
+        "output": {
+            "format": "csv",
+            "path": "estimate.csv",
         },
     },
 }
@@ -75,6 +99,31 @@ def deep_merge(base: dict, override: dict) -> dict:
             result[key] = deep_merge(result[key], value)
         else:
             result[key] = value
+    return result
+
+
+def prune_inactive_noise_params(config: dict) -> dict:
+    """Drop GPS noise parameters whose type is not listed in ``types``.
+
+    The C++ parser treats the presence of a JSON key as an explicit
+    specification and rejects a parameter whose noise type is missing from
+    ``types`` (``check_noise_param_consistency``). A saved config that still
+    carries inactive defaults (e.g. ``range`` under ``types: ["gaussian"]``)
+    would therefore fail on re-run. The noise model only builds the
+    components listed in ``types``, so removing inactive parameters does not
+    change behavior. Returns a copy; the input is left untouched.
+    """
+    result = copy.deepcopy(config)
+    noise = result.get("sensors", {}).get("gps", {}).get("noise")
+    if not isinstance(noise, dict):
+        return result
+    # A missing ``types`` key means the C++ default ["gaussian"] applies.
+    types = noise.get("types", ["gaussian"])
+    required_type = {"sigma": "gaussian", "range": "uniform",
+                     "spike_probability": "spike", "spike_sigma": "spike"}
+    for param, needed in required_type.items():
+        if param in noise and needed not in types:
+            del noise[param]
     return result
 
 
@@ -126,7 +175,9 @@ def build_effective_config(args: argparse.Namespace) -> dict:
     if args.gps_noise_range is not None:
         noise["range"] = args.gps_noise_range
 
-    return config
+    # Drop parameters whose type is not listed, so the saved config can be
+    # re-run through the C++ parser (which checks key presence vs. types).
+    return prune_inactive_noise_params(config)
 
 
 def build_command(binary: Path, args: argparse.Namespace, run_dir: Path) -> list[str]:

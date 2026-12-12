@@ -8,3 +8,4 @@
 !/pyproject.toml
 !/run_experiment.py
 !/uv.lock
+!/test_run_experiment.py
