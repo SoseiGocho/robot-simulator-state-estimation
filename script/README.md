@@ -20,7 +20,7 @@ uv run run_experiment.py --duration 20 --seed 7
 | --- | --- |
 | `output.csv` | 軌跡（シミュレーターの標準出力） |
 | `gps.csv` | GPS 観測値 |
-| `estimate.csv` | 推定値（推定器有効時に書き込まれる。`time,est_x,est_y,est_theta`） |
+| `estimate.csv` | 推定値（推定器が有効かつ `--estimator-out csv` の時に書き込まれる。`time,est_x,est_y,est_theta`） |
 | `config.json` | 有効な設定（既定値 ← ベース設定 ← CLI 上書きのマージ結果。常に保存） |
 | `run.log` | 実行コマンドと stdout / stderr |
 
