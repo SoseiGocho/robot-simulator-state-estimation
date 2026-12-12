@@ -1,3 +1,4 @@
+#include "robot_simulator_state_estimation/motion_model.hpp"
 #include "robot_simulator_state_estimation/simulator.hpp"
 #include "robot_simulator_state_estimation/type.hpp"
 
@@ -127,4 +128,18 @@ TEST(SimulatorTest, FullTurnReturnsThetaToOriginalValue) {
 
     const rsse::State expected{0.0, 0.0, 0.3};
     EXPECT_TRUE(simulator.state().isApprox(expected, kTol));
+}
+
+// set_state overwrites the internal state; a subsequent step starts from it.
+TEST(SimulatorTest, SetStateChangesTrajectory) {
+    rsse::SimulationConfig cfg;  // dt=0.01
+    rsse::Simulator sim(cfg);
+    const rsse::State target{5.0, -3.0, 1.0};
+    sim.set_state(target);
+    EXPECT_TRUE(sim.state().isApprox(target, 1e-12));
+    // After one step the state follows the MotionModel transition from target.
+    sim.step(rsse::Control{1.0, 0.0});
+    rsse::MotionModel motion;
+    EXPECT_TRUE(sim.state().isApprox(motion.predict(target, rsse::Control{1.0, 0.0}, cfg.dt),
+                                    1e-12));
 }

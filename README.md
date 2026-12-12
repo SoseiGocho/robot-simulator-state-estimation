@@ -10,7 +10,9 @@
 GPS 位置センサをシミュレートし、観測値を専用の CSV（`time,obs_x,obs_y`）に記録できます。
 観測間隔・ノイズの種類（ガウス / 一様 / スパイク、組み合わせ可）・ノイズパラメータ・出力の有無は CLI と設定ファイルで制御します。
 
-現状は C++ コア（シミュレーター、CLI）と軌跡の可視化用 Python ツールが実装済みです。
+プロセスノイズを有効にすると真の軌跡に摂動を与えられます。状態推定器（EKF / KF）はシミュレーションと並行して動作し、GPS 観測からロボットの状態を推定します。
+
+現状は C++ コア（シミュレーター、CLI、状態推定器、プロセスノイズ）と軌跡の可視化用 Python ツールが実装済みです。
 以降の目標は、Python インターフェース、リアルタイム描画 WebUI、DNN による非線形モデル近似、SQLite による実験データの蓄積と統計分析です（いずれも未実装）。
 
 ## ビルドとテスト
@@ -53,6 +55,10 @@ Release は `debug` を `release` に読み替えてください。
 | `--initial-theta` | 初期向き [rad] | `0` |
 | `--out` | 出力形式 (`csv` / `none`) | `csv` |
 | `--output` | 出力 CSV パス | `output.csv` |
+| `--process-noise` | 真の軌跡へのプロセスノイズ付加 (`on` / `off`) | `off` |
+| `--process-noise-sigma-x` | プロセスノイズの x 成分スペクトル密度 [m/sqrt(s)] | `0.1` |
+| `--process-noise-sigma-y` | プロセスノイズの y 成分スペクトル密度 [m/sqrt(s)] | `0.1` |
+| `--process-noise-sigma-theta` | プロセスノイズの theta 成分スペクトル密度 [rad/sqrt(s)] | `0.1` |
 | `--gps` | GPS センサ (`on` / `off`) | `on` |
 | `--gps-period` | GPS 観測間隔 [s] | `0.1` |
 | `--gps-noise` | ノイズ付加 (`on` / `off`) | `on` |
@@ -63,6 +69,18 @@ Release は `debug` を `release` に読み替えてください。
 | `--gps-noise-spike-sigma` | スパイクノイズの標準偏差 [m] | `1.0` |
 | `--gps-out` | GPS 観測の出力形式 (`csv` / `none`) | `csv` |
 | `--gps-output` | GPS 観測 CSV のパス | `gps.csv` |
+| `--estimator` | 状態推定器の実行 (`on` / `off`) | `off` |
+| `--estimator-type` | 推定器の種類 (`ekf` / `kf`) | `ekf` |
+| `--estimator-q-x` | 推定器プロセスノイズの x 成分スペクトル密度 [m/sqrt(s)] | `0.1` |
+| `--estimator-q-y` | 推定器プロセスノイズの y 成分スペクトル密度 [m/sqrt(s)] | `0.1` |
+| `--estimator-q-theta` | 推定器プロセスノイズの theta 成分スペクトル密度 [rad/sqrt(s)] | `0.1` |
+| `--estimator-r-x` | 観測ノイズの標準偏差 x [m] | GPS ノイズ共分散から導出 |
+| `--estimator-r-y` | 観測ノイズの標準偏差 y [m] | GPS ノイズ共分散から導出 |
+| `--estimator-p0-x` | 初期推定誤差の標準偏差 x [m] | `1.0` |
+| `--estimator-p0-y` | 初期推定誤差の標準偏差 y [m] | `1.0` |
+| `--estimator-p0-theta` | 初期推定誤差の標準偏差 theta [rad] | `0.5` |
+| `--estimator-out` | 推定値の出力形式 (`csv` / `none`) | `csv` |
+| `--estimator-output` | 推定値 CSV のパス | `estimate.csv` |
 
 全オプションは `--help` で確認できます。
 
@@ -90,6 +108,12 @@ Release は `debug` を `release` に読み替えてください。
     "format": "csv",
     "path": "output.csv"
   },
+  "process_noise": {
+    "enabled": false,
+    "sigma_x": 0.1,
+    "sigma_y": 0.1,
+    "sigma_theta": 0.1
+  },
   "sensors": {
     "gps": {
       "enabled": true,
@@ -107,6 +131,22 @@ Release は `debug` を `release` に読み替えてください。
         "path": "gps.csv"
       }
     }
+  },
+  "estimator": {
+    "enabled": false,
+    "type": "ekf",
+    "q_x": 0.1,
+    "q_y": 0.1,
+    "q_theta": 0.1,
+    "r_x": 0.1,
+    "r_y": 0.1,
+    "p0_x": 1.0,
+    "p0_y": 1.0,
+    "p0_theta": 0.5,
+    "output": {
+      "format": "csv",
+      "path": "estimate.csv"
+    }
   }
 }
 ```
@@ -114,10 +154,13 @@ Release は `debug` を `release` に読み替えてください。
 未知のキーや型の違う値はエラーとして拒否されます（タイプミスを見逃さないため）。
 `dt` と `duration` は正の値でなければなりません。
 `types` は `gaussian`・`uniform`・`spike` のみ・重複なし・空不可で、`sigma` は `gaussian`、`range` は `uniform`、`spike_probability` と `spike_sigma` は `spike` が含まれるときのみ指定できます。
+`estimator.r_x` / `r_y` は省略可能です。未設定のとき、観測ノイズ共分散 R は GPS ノイズモデルから導かれます（GPS ノイズ無効時はゼロ行列）。片方のみ設定した場合も同様に R は GPS ノイズ共分散へフォールバックします（警告が出ます）。
 
 ## プロットの利用
 
 CSV で出力した軌跡を Python で可視化できます。詳細は [`script/README.md`](./script/README.md) を参照してください。
+
+実験のバッチ実行には実験タスクランナー（`script/run_experiment.py`）を使えます。こちらも [`script/README.md`](./script/README.md) を参照してください。
 
 ## 構造
 
@@ -126,7 +169,7 @@ CSV で出力した軌跡を Python で可視化できます。詳細は [`scrip
 | `include/` | パブリックヘッダ（ライブラリと実行ファイルの双方が依存） |
 | `library/` | `robot_simulator_state_estimation_lib`（コア実装） |
 | `source/` | CLI 実行ファイル `robot_simulator_state_estimation`（`main.cpp`） |
-| `test/` | テスト（Google Test）：`test_eigen_smoke`、`test_csv_writer`、`test_config`、`test_simulator`、`test_gps_sensor`、`test_noise_model`、`test_observation_schedule` |
+| `test/` | テスト（Google Test）：`test_eigen_smoke`、`test_csv_writer`、`test_config`、`test_simulator`、`test_gps_sensor`、`test_noise_model`、`test_observation_schedule`、`test_process_noise`、`test_noisy_simulator`、`test_ekf`、`test_kf` |
 | `script/` | 補助スクリプト（軌跡プロット、実験タスクランナー） |
 | `third_party/` | Eigen3、nlohmann/json、GoogleTest（git submodule） |
 

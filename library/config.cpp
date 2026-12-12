@@ -311,6 +311,33 @@ bool parse_gps(const json& gps, GpsSensorConfig& config, std::string& error) {
     return true;
 }
 
+// Parse the process_noise section: "enabled", "sigma_x", "sigma_y",
+// "sigma_theta". The sigmas are continuous-time noise spectral densities;
+// the values themselves are validated by validate_experiment_config.
+bool parse_process_noise(const json& pn, ProcessNoiseConfig& config, std::string& error) {
+    if (!require_object(pn, "'process_noise'", error)) {
+        return false;
+    }
+    static const std::vector<std::string> allowed = {"enabled", "sigma_x", "sigma_y",
+                                                     "sigma_theta"};
+    if (!reject_unknown_keys(pn, allowed, error)) {
+        return false;
+    }
+    if (!read_optional_bool(pn, "enabled", config.enabled, error)) {
+        return false;
+    }
+    if (!read_optional_number(pn, "sigma_x", config.sigma_x, error)) {
+        return false;
+    }
+    if (!read_optional_number(pn, "sigma_y", config.sigma_y, error)) {
+        return false;
+    }
+    if (!read_optional_number(pn, "sigma_theta", config.sigma_theta, error)) {
+        return false;
+    }
+    return true;
+}
+
 bool parse_sensors(const json& sensors, ExperimentConfig& config, std::string& error) {
     if (!require_object(sensors, "'sensors'", error)) {
         return false;
@@ -322,6 +349,69 @@ bool parse_sensors(const json& sensors, ExperimentConfig& config, std::string& e
 
     auto gps_it = sensors.find("gps");
     if (gps_it != sensors.end() && !parse_gps(*gps_it, config.sensors.gps, error)) {
+        return false;
+    }
+    return true;
+}
+
+// Parse the estimator section: "enabled", "type", "q_x", "q_y", "q_theta",
+// "r_x", "r_y", "p0_x", "p0_y", "p0_theta", "output". The q_* values are
+// continuous-time noise spectral densities; the values themselves are
+// validated by validate_experiment_config. r_x / r_y are optional and stored
+// as std::optional, so "unset" stays distinguishable from "set to 0"; when
+// unset, R is derived from the GPS noise model at runtime. The nested output
+// section reuses parse_output_object.
+bool parse_estimator(const json& est, EstimatorConfig& config, std::string& error) {
+    if (!require_object(est, "'estimator'", error)) {
+        return false;
+    }
+    static const std::vector<std::string> allowed = {"enabled", "type", "q_x", "q_y", "q_theta",
+                                                     "r_x", "r_y",
+                                                     "p0_x", "p0_y", "p0_theta", "output"};
+    if (!reject_unknown_keys(est, allowed, error)) {
+        return false;
+    }
+    if (!read_optional_bool(est, "enabled", config.enabled, error)) {
+        return false;
+    }
+    if (!read_optional_string(est, "type", config.type, error)) {
+        return false;
+    }
+    if (!read_optional_number(est, "q_x", config.q_x, error)) {
+        return false;
+    }
+    if (!read_optional_number(est, "q_y", config.q_y, error)) {
+        return false;
+    }
+    if (!read_optional_number(est, "q_theta", config.q_theta, error)) {
+        return false;
+    }
+    double r_x_value = 0.0;
+    if (!read_optional_number(est, "r_x", r_x_value, error)) {
+        return false;
+    }
+    if (est.contains("r_x")) {
+        config.r_x = r_x_value;
+    }
+    double r_y_value = 0.0;
+    if (!read_optional_number(est, "r_y", r_y_value, error)) {
+        return false;
+    }
+    if (est.contains("r_y")) {
+        config.r_y = r_y_value;
+    }
+    if (!read_optional_number(est, "p0_x", config.p0_x, error)) {
+        return false;
+    }
+    if (!read_optional_number(est, "p0_y", config.p0_y, error)) {
+        return false;
+    }
+    if (!read_optional_number(est, "p0_theta", config.p0_theta, error)) {
+        return false;
+    }
+    auto output_it = est.find("output");
+    if (output_it != est.end()
+        && !parse_output_object(*output_it, "'estimator.output'", config.output, error)) {
         return false;
     }
     return true;
@@ -344,7 +434,8 @@ bool parse_experiment_config_json(const std::string& json_text,
         return false;
     }
 
-    static const std::vector<std::string> allowed_top = {"simulator", "output", "sensors"};
+    static const std::vector<std::string> allowed_top = {"simulator", "output", "process_noise",
+                                                         "sensors", "estimator"};
     if (!reject_unknown_keys(document, allowed_top, error)) {
         return false;
     }
@@ -359,8 +450,16 @@ bool parse_experiment_config_json(const std::string& json_text,
     if (out_it != document.end() && !parse_output(*out_it, parsed, error)) {
         return false;
     }
+    auto pn_it = document.find("process_noise");
+    if (pn_it != document.end() && !parse_process_noise(*pn_it, parsed.process_noise, error)) {
+        return false;
+    }
     auto sensors_it = document.find("sensors");
     if (sensors_it != document.end() && !parse_sensors(*sensors_it, parsed, error)) {
+        return false;
+    }
+    auto est_it = document.find("estimator");
+    if (est_it != document.end() && !parse_estimator(*est_it, parsed.estimator, error)) {
         return false;
     }
 
@@ -409,6 +508,61 @@ bool validate_experiment_config(const ExperimentConfig& config, std::string& err
     }
     if (!(config.simulation.duration > 0.0)) {
         error = "simulator.duration must be positive";
+        return false;
+    }
+
+    // Process noise settings.
+    const ProcessNoiseConfig& pn = config.process_noise;
+    if (!std::isfinite(pn.sigma_x) || !(pn.sigma_x >= 0.0)) {
+        error = "process_noise.sigma_x must be a non-negative finite number";
+        return false;
+    }
+    if (!std::isfinite(pn.sigma_y) || !(pn.sigma_y >= 0.0)) {
+        error = "process_noise.sigma_y must be a non-negative finite number";
+        return false;
+    }
+    if (!std::isfinite(pn.sigma_theta) || !(pn.sigma_theta >= 0.0)) {
+        error = "process_noise.sigma_theta must be a non-negative finite number";
+        return false;
+    }
+
+    // Estimator settings.
+    const EstimatorConfig& est = config.estimator;
+    if (est.type != "ekf" && est.type != "kf") {
+        error = "estimator.type must be 'ekf' or 'kf'";
+        return false;
+    }
+    if (!std::isfinite(est.q_x) || !(est.q_x >= 0.0)) {
+        error = "estimator.q_x must be a non-negative finite number";
+        return false;
+    }
+    if (!std::isfinite(est.q_y) || !(est.q_y >= 0.0)) {
+        error = "estimator.q_y must be a non-negative finite number";
+        return false;
+    }
+    if (!std::isfinite(est.q_theta) || !(est.q_theta >= 0.0)) {
+        error = "estimator.q_theta must be a non-negative finite number";
+        return false;
+    }
+    if (!std::isfinite(est.p0_x) || !(est.p0_x >= 0.0)) {
+        error = "estimator.p0_x must be a non-negative finite number";
+        return false;
+    }
+    if (!std::isfinite(est.p0_y) || !(est.p0_y >= 0.0)) {
+        error = "estimator.p0_y must be a non-negative finite number";
+        return false;
+    }
+    if (!std::isfinite(est.p0_theta) || !(est.p0_theta >= 0.0)) {
+        error = "estimator.p0_theta must be a non-negative finite number";
+        return false;
+    }
+    // r_* is optional; only check it when it was given.
+    if (est.r_x.has_value() && (!std::isfinite(*est.r_x) || !(*est.r_x >= 0.0))) {
+        error = "estimator.r_x must be a non-negative finite number";
+        return false;
+    }
+    if (est.r_y.has_value() && (!std::isfinite(*est.r_y) || !(*est.r_y >= 0.0))) {
+        error = "estimator.r_y must be a non-negative finite number";
         return false;
     }
 

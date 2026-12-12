@@ -189,7 +189,7 @@ Expected: PASS（新規 3 テスト + 既存 `MismatchedNoiseParamsRejected` / `
 
 ```bash
 git add include/robot_simulator_state_estimation/config.hpp library/config.cpp test/test_config.cpp
-git commit -m "[add] Add shared noise parameter consistency check"
+git commit -m "[add] Add shared noise parameter consistency check."
 ```
 
 ### Task 2: CLI 経路での整合性チェックの適用
@@ -249,5 +249,5 @@ $B --config spike.json --gps-noise-type gaussian --out none
 
 ```bash
 git add source/main.cpp
-git commit -m "[update] Enforce noise parameter consistency for CLI overrides"
+git commit -m "[update] Enforce noise parameter consistency for CLI overrides."
 ```

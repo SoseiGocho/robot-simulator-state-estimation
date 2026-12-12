@@ -1,6 +1,7 @@
 #ifndef ROBOT_SIMULATOR_STATE_ESTIMATION_CONFIG_HPP
 #define ROBOT_SIMULATOR_STATE_ESTIMATION_CONFIG_HPP
 
+#include <optional>
 #include <string>
 
 #include "robot_simulator_state_estimation/type.hpp"
@@ -29,6 +30,26 @@ struct SensorsConfig {
     GpsSensorConfig gps;
 };
 
+// State estimator settings. The q_* values are continuous-time noise spectral
+// densities (the same convention as ProcessNoiseConfig): the filter builds
+// Q = diag(q^2 * dt) on every predict call. The r_* values are the observation
+// standard deviations; when unset, R is derived from the GPS noise model's
+// covariance(). The p0_* values are the initial estimate standard deviations
+// (P0 = diag(p0^2)).
+struct EstimatorConfig {
+    bool enabled = false;
+    std::string type = "ekf";  // estimator selection: "ekf" or "kf"
+    double q_x = 0.1;          // filter process noise spectral density [m/sqrt(s)] (x)
+    double q_y = 0.1;          // filter process noise spectral density [m/sqrt(s)] (y)
+    double q_theta = 0.1;      // filter process noise spectral density [rad/sqrt(s)]
+    std::optional<double> r_x;  // observation std [m] (x); unset = GPS noise covariance()
+    std::optional<double> r_y;  // observation std [m] (y); unset = GPS noise covariance()
+    double p0_x = 1.0;         // initial estimate std [m] (x)
+    double p0_y = 1.0;         // initial estimate std [m] (y)
+    double p0_theta = 0.5;     // initial estimate std [rad]
+    OutputConfig output{true, "estimate.csv"};
+};
+
 // All settings for a single experiment run.
 // The JSON schema is documented next to parse_experiment_config_json().
 // Note: Eigen vectors are not zero-initialized by default, so the defaults
@@ -38,7 +59,9 @@ struct ExperimentConfig {
     Control control{1.0, 0.2};                                     // (v, w)
     State initial_state = State::Zero();                           // (x, y, theta)
     OutputConfig output;
+    ProcessNoiseConfig process_noise;                              // true-trajectory noise
     SensorsConfig sensors;
+    EstimatorConfig estimator;                                     // state estimator
 };
 
 // Parse an experiment configuration from the text of a JSON document.
@@ -57,6 +80,12 @@ struct ExperimentConfig {
 //     "format": "csv",        // "csv" or "none"
 //     "path": "output.csv"
 //   },
+//   "process_noise": {
+//     "enabled": false,    // perturb the true trajectory with process noise
+//     "sigma_x": 0.1,      // noise spectral density for x [m/sqrt(s)] (must be >= 0)
+//     "sigma_y": 0.1,      // noise spectral density for y [m/sqrt(s)] (must be >= 0)
+//     "sigma_theta": 0.1   // noise spectral density for theta [rad/sqrt(s)] (must be >= 0)
+//   },
 //   "sensors": {
 //     "gps": {
 //       "enabled": true,      // simulate the GPS position sensor
@@ -73,6 +102,28 @@ struct ExperimentConfig {
 //         "format": "csv",    // "csv" or "none" (log observations or not)
 //         "path": "gps.csv"
 //       }
+//     }
+//   },
+//   "estimator": {
+//     "enabled": false,   // run the state estimator alongside the simulation
+//     "type": "ekf",      // estimator selection: "ekf" or "kf"
+//     // q_* are continuous-time noise spectral densities: the filter builds
+//     // Q = diag(q^2 * dt) on every predict call (must be >= 0).
+//     "q_x": 0.1,         // filter process noise spectral density for x [m/sqrt(s)]
+//     "q_y": 0.1,         // filter process noise spectral density for y [m/sqrt(s)]
+//     "q_theta": 0.1,     // filter process noise spectral density for theta [rad/sqrt(s)]
+//     // r_x / r_y are optional observation standard deviations [m] (must be
+//     // >= 0). When unset, R is derived from the GPS noise model's
+//     // covariance() (zero when GPS noise is disabled).
+//     "r_x": 0.1,
+//     "r_y": 0.1,
+//     // p0_* are the initial estimate standard deviations (must be >= 0).
+//     "p0_x": 1.0,
+//     "p0_y": 1.0,
+//     "p0_theta": 0.5,
+//     "output": {
+//       "format": "csv",  // "csv" or "none" (log estimates or not)
+//       "path": "estimate.csv"
 //     }
 //   }
 // }

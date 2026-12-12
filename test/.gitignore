@@ -8,8 +8,12 @@
 !/test_eigen_smoke.cpp
 !/test_csv_writer.cpp
 !/test_config.cpp
+!/test_ekf.cpp
+!/test_kf.cpp
 !/test_gps_sensor.cpp
 !/test_noise_model.cpp
+!/test_noisy_simulator.cpp
 !/test_observation_schedule.cpp
+!/test_process_noise.cpp
 !/test_simulator.cpp
 

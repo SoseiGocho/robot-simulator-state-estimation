@@ -181,7 +181,7 @@ Expected: PASS
 
 ```bash
 git add include/robot_simulator_state_estimation/type.hpp include/robot_simulator_state_estimation/noise_model.hpp test/test_noise_model.cpp
-git commit -m "feat: Add Bernoulli-Gaussian spike noise model"
+git commit -m "[add] Add Bernoulli-Gaussian spike noise model."
 ```
 
 ### Task 2: 設定スキーマ（parse / validate / ドキュメント）
@@ -301,7 +301,7 @@ Expected: PASS
 
 ```bash
 git add library/config.cpp include/robot_simulator_state_estimation/config.hpp test/test_config.cpp
-git commit -m "feat: Add spike noise keys to experiment config schema"
+git commit -m "[add] Add spike noise keys to experiment config schema."
 ```
 
 ### Task 3: CLI フラグ
@@ -343,5 +343,5 @@ Expected: 成功
 
 ```bash
 git add source/main.cpp
-git commit -m "feat: Add CLI flags for spike noise"
+git commit -m "[add] Add CLI flags for spike noise."
 ```

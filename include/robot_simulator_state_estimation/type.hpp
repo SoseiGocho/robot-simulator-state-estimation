@@ -35,6 +35,18 @@ struct NoiseConfig {
     double spike_sigma = 1.0;         // spike amplitude std [m] (spike; >= 0)
 };
 
+// Process-noise settings for the true trajectory. Each sigma is a
+// continuous-time noise spectral density: the standard deviation of the
+// noise added per step is sigma * sqrt(dt). `enabled` is consulted by the
+// caller to decide whether process noise is applied at all.
+// See process_noise.hpp for the meaning of the parameters.
+struct ProcessNoiseConfig {
+    bool enabled = false;
+    double sigma_x = 0.1;      // noise spectral density [m/sqrt(s)]
+    double sigma_y = 0.1;      // noise spectral density [m/sqrt(s)]
+    double sigma_theta = 0.1;  // noise spectral density [rad/sqrt(s)]
+};
+
 }
 
 #endif

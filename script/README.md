@@ -20,8 +20,11 @@ uv run run_experiment.py --duration 20 --seed 7
 | --- | --- |
 | `output.csv` | 軌跡（シミュレーターの標準出力） |
 | `gps.csv` | GPS 観測値 |
+| `estimate.csv` | 推定値（推定器が有効かつ `--estimator-out csv` の時に書き込まれる。`time,est_x,est_y,est_theta`） |
 | `config.json` | 有効な設定（既定値 ← ベース設定 ← CLI 上書きのマージ結果。常に保存） |
 | `run.log` | 実行コマンドと stdout / stderr |
+
+保存される `config.json` は、C++ CLI の `--config` でそのまま再実行できる設定です。
 
 主なオプションは以下のとおりです。C++ CLI と同じ意味のオプションを受け取ります。
 
@@ -34,11 +37,34 @@ uv run run_experiment.py --duration 20 --seed 7
 | `--duration` | シミュレーション時間 [s] |
 | `--seed` | 乱数シード |
 | `--initial-x` / `--initial-y` / `--initial-theta` | 初期状態 |
+| `--out` | 軌跡の出力形式 (`csv` / `none`) |
+| `--process-noise` | 真の軌跡へのプロセスノイズ付加 (`on` / `off`) |
+| `--process-noise-sigma-x` | プロセスノイズの x 成分スペクトル密度 [m/sqrt(s)] |
+| `--process-noise-sigma-y` | プロセスノイズの y 成分スペクトル密度 [m/sqrt(s)] |
+| `--process-noise-sigma-theta` | プロセスノイズの theta 成分スペクトル密度 [rad/sqrt(s)] |
+| `--gps` | GPS センサ (`on` / `off`) |
 | `--gps-period` | GPS 観測間隔 [s] |
-| `--gps-noise-type` | ノイズの種類（`gaussian`、`uniform`、`+` 区切り） |
+| `--gps-noise` | ノイズ付加 (`on` / `off`) |
+| `--gps-noise-type` | ノイズの種類（`gaussian`、`uniform`、`spike`、`+` 区切り） |
 | `--gps-noise-sigma` | ガウスノイズの標準偏差 [m] |
 | `--gps-noise-range` | 一様ノイズの半幅 [m] |
+| `--gps-noise-spike-probability` | スパイクノイズの発生確率（軸ごと） |
+| `--gps-noise-spike-sigma` | スパイクノイズの標準偏差 [m] |
+| `--gps-out` | GPS 観測の出力形式 (`csv` / `none`) |
+| `--estimator` | 状態推定器の実行 (`on` / `off`) |
+| `--estimator-type` | 推定器の種類 (`ekf` / `kf`) |
+| `--estimator-q-x` | 推定器プロセスノイズの x 成分スペクトル密度 [m/sqrt(s)] |
+| `--estimator-q-y` | 推定器プロセスノイズの y 成分スペクトル密度 [m/sqrt(s)] |
+| `--estimator-q-theta` | 推定器プロセスノイズの theta 成分スペクトル密度 [rad/sqrt(s)] |
+| `--estimator-r-x` | 観測ノイズの標準偏差 x [m]（既定: GPS ノイズ共分散から導出） |
+| `--estimator-r-y` | 観測ノイズの標準偏差 y [m]（既定: GPS ノイズ共分散から導出） |
+| `--estimator-p0-x` | 初期推定誤差の標準偏差 x [m] |
+| `--estimator-p0-y` | 初期推定誤差の標準偏差 y [m] |
+| `--estimator-p0-theta` | 初期推定誤差の標準偏差 theta [rad] |
+| `--estimator-out` | 推定値の出力形式 (`csv` / `none`) |
 | `--runs-dir` | 実行結果の保存先ディレクトリ（既定: `runs`） |
+
+出力パス（`--output` / `--gps-output` / `--estimator-output`）はランナーが実行ディレクトリへ強制します。
 
 ## 軌跡のプロット
 

@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <fstream>
 #include <limits>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -100,6 +101,12 @@ TEST(ExperimentConfigTest, UnknownKeysRejected) {
     EXPECT_FALSE(rsse::parse_experiment_config_json(
                      R"({"simulator": {"initial_state": {"z": 1.0}}})", config, error));
     EXPECT_FALSE(rsse::parse_experiment_config_json(R"({"output": {"fmt": "csv"}})", config, error));
+    // process_noise is a known top-level key; a typo of it is not.
+    EXPECT_TRUE(rsse::parse_experiment_config_json(R"({"process_noise": {}})", config, error));
+    EXPECT_FALSE(rsse::parse_experiment_config_json(R"({"process_noisee": {}})", config, error));
+    // estimator is a known top-level key; a typo of it is not.
+    EXPECT_TRUE(rsse::parse_experiment_config_json(R"({"estimator": {}})", config, error));
+    EXPECT_FALSE(rsse::parse_experiment_config_json(R"({"estimatorr": {}})", config, error));
 }
 
 // Wrong types and invalid values are rejected.
@@ -445,4 +452,230 @@ TEST(ExperimentConfigTest, SensorValidation) {
     EXPECT_FALSE(rsse::validate_experiment_config(config, error));
     config.sensors.gps.noise.types = {"gaussian"};
     EXPECT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+}
+
+// --- Process noise ---
+
+// Process noise defaults to disabled with the documented sigma defaults.
+TEST(ExperimentConfigTest, ProcessNoiseDefaults) {
+    rsse::ExperimentConfig config;
+    EXPECT_FALSE(config.process_noise.enabled);
+    EXPECT_DOUBLE_EQ(config.process_noise.sigma_x, 0.1);
+    EXPECT_DOUBLE_EQ(config.process_noise.sigma_y, 0.1);
+    EXPECT_DOUBLE_EQ(config.process_noise.sigma_theta, 0.1);
+}
+
+// The process_noise section is parsed.
+TEST(ExperimentConfigTest, ProcessNoiseConfiguration) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    ASSERT_TRUE(rsse::parse_experiment_config_json(
+                    R"({"process_noise": {"enabled": true, "sigma_x": 0.02,
+                       "sigma_y": 0.03, "sigma_theta": 0.05}})",
+                    config, error))
+        << error;
+    EXPECT_TRUE(config.process_noise.enabled);
+    EXPECT_DOUBLE_EQ(config.process_noise.sigma_x, 0.02);
+    EXPECT_DOUBLE_EQ(config.process_noise.sigma_y, 0.03);
+    EXPECT_DOUBLE_EQ(config.process_noise.sigma_theta, 0.05);
+}
+
+// Unknown keys inside process_noise are rejected.
+TEST(ExperimentConfigTest, ProcessNoiseUnknownKeyRejected) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    EXPECT_FALSE(rsse::parse_experiment_config_json(
+                     R"({"process_noise": {"sigma_z": 0.1}})", config, error));
+}
+
+// Validation: sigmas must be finite and >= 0; 0.0 is accepted.
+TEST(ExperimentConfigTest, ProcessNoiseValidation) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    ASSERT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+
+    config.process_noise.sigma_x = -0.1;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.process_noise.sigma_x = nan;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.process_noise.sigma_x = 0.0;
+    EXPECT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+    config.process_noise.sigma_x = 0.1;
+
+    config.process_noise.sigma_y = -0.1;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.process_noise.sigma_y = nan;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.process_noise.sigma_y = 0.0;
+    EXPECT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+    config.process_noise.sigma_y = 0.1;
+
+    config.process_noise.sigma_theta = -0.1;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.process_noise.sigma_theta = nan;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.process_noise.sigma_theta = 0.0;
+    EXPECT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+}
+
+// --- Estimator ---
+
+// Estimator defaults to disabled; q/p0 defaults are documented; r is unset
+// (derived from the GPS noise model).
+TEST(ExperimentConfigTest, EstimatorDefaults) {
+    rsse::ExperimentConfig config;
+    EXPECT_FALSE(config.estimator.enabled);
+    EXPECT_DOUBLE_EQ(config.estimator.q_x, 0.1);
+    EXPECT_DOUBLE_EQ(config.estimator.q_y, 0.1);
+    EXPECT_DOUBLE_EQ(config.estimator.q_theta, 0.1);
+    EXPECT_DOUBLE_EQ(config.estimator.p0_x, 1.0);
+    EXPECT_DOUBLE_EQ(config.estimator.p0_y, 1.0);
+    EXPECT_DOUBLE_EQ(config.estimator.p0_theta, 0.5);
+    EXPECT_FALSE(config.estimator.r_x.has_value());
+    EXPECT_FALSE(config.estimator.r_y.has_value());
+    EXPECT_TRUE(config.estimator.output.write_csv);
+    EXPECT_EQ(config.estimator.output.path, "estimate.csv");
+}
+
+// The estimator section is parsed, including its nested output.
+TEST(ExperimentConfigTest, EstimatorConfiguration) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    ASSERT_TRUE(rsse::parse_experiment_config_json(
+                    R"({"estimator": {"enabled": true, "q_x": 0.02, "q_y": 0.02,
+                       "q_theta": 0.03, "r_x": 0.5, "r_y": 0.5,
+                       "p0_x": 2.0, "p0_y": 2.0, "p0_theta": 1.0,
+                       "output": {"format": "csv", "path": "est.csv"}}})",
+                    config, error))
+        << error;
+    EXPECT_TRUE(config.estimator.enabled);
+    EXPECT_DOUBLE_EQ(config.estimator.q_x, 0.02);
+    EXPECT_DOUBLE_EQ(config.estimator.q_y, 0.02);
+    EXPECT_DOUBLE_EQ(config.estimator.q_theta, 0.03);
+    EXPECT_DOUBLE_EQ(config.estimator.p0_theta, 1.0);
+    ASSERT_TRUE(config.estimator.r_x.has_value());
+    EXPECT_DOUBLE_EQ(*config.estimator.r_x, 0.5);
+    ASSERT_TRUE(config.estimator.r_y.has_value());
+    EXPECT_DOUBLE_EQ(*config.estimator.r_y, 0.5);
+    EXPECT_TRUE(config.estimator.output.write_csv);
+    EXPECT_EQ(config.estimator.output.path, "est.csv");
+}
+
+// Unknown keys inside estimator are rejected; output format is validated.
+TEST(ExperimentConfigTest, EstimatorUnknownKeyRejected) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    EXPECT_FALSE(rsse::parse_experiment_config_json(
+                     R"({"estimator": {"q_z": 0.1}})", config, error));
+    EXPECT_FALSE(rsse::parse_experiment_config_json(
+                     R"({"estimator": {"output": {"fmt": "csv"}}})", config, error));
+    // "type" is a known key.
+    EXPECT_TRUE(rsse::parse_experiment_config_json(
+                     R"({"estimator": {"type": "kf"}})", config, error));
+}
+
+// Estimator type defaults to "ekf".
+TEST(ExperimentConfigTest, EstimatorTypeDefaultsToEkf) {
+    rsse::ExperimentConfig config;
+    EXPECT_EQ(config.estimator.type, "ekf");
+}
+
+// estimator.type is parsed and accepts "kf".
+TEST(ExperimentConfigTest, EstimatorTypeParsed) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    ASSERT_TRUE(rsse::parse_experiment_config_json(
+                    R"({"estimator": {"type": "kf"}})", config, error))
+        << error;
+    EXPECT_EQ(config.estimator.type, "kf");
+}
+
+// Validation: estimator.type must be "ekf" or "kf".
+TEST(ExperimentConfigTest, EstimatorTypeValidation) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    config.estimator.type = "ekf";
+    ASSERT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+    config.estimator.type = "kf";
+    ASSERT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+    config.estimator.type = "unkalman";
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    // The error message names the offending field.
+    EXPECT_NE(error.find("estimator.type"), std::string::npos) << error;
+}
+
+// Validation: q_* and p0_* must be finite and >= 0; r_* (when present) too.
+TEST(ExperimentConfigTest, EstimatorValidation) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    ASSERT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+
+    config.estimator.q_x = -0.1;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.estimator.q_x = nan;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.estimator.q_x = 0.0;
+    EXPECT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+    config.estimator.q_x = 0.1;
+
+    config.estimator.q_y = -0.1;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.estimator.q_y = nan;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.estimator.q_y = 0.0;
+    EXPECT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+    config.estimator.q_y = 0.1;
+
+    config.estimator.q_theta = -0.1;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.estimator.q_theta = nan;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.estimator.q_theta = 0.0;
+    EXPECT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+    config.estimator.q_theta = 0.1;
+
+    config.estimator.p0_x = -0.1;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.estimator.p0_x = nan;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.estimator.p0_x = 0.0;
+    EXPECT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+    config.estimator.p0_x = 1.0;
+
+    config.estimator.p0_y = -0.1;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.estimator.p0_y = nan;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.estimator.p0_y = 0.0;
+    EXPECT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+    config.estimator.p0_y = 1.0;
+
+    config.estimator.p0_theta = -0.1;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.estimator.p0_theta = nan;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.estimator.p0_theta = 0.0;
+    EXPECT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+    config.estimator.p0_theta = 0.5;
+
+    // r_* is optional: unset passes (R is derived from the GPS noise model);
+    // when present it must be finite and >= 0.
+    config.estimator.r_x = -1.0;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.estimator.r_x = nan;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.estimator.r_x = 0.0;
+    EXPECT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+    config.estimator.r_x = std::nullopt;
+    EXPECT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+
+    config.estimator.r_y = -1.0;
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.estimator.r_y = 0.5;
+    EXPECT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+    config.estimator.r_y = std::nullopt;
 }

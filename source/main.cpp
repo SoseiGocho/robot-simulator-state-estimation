@@ -2,8 +2,12 @@
 #include "robot_simulator_state_estimation/csv_writer.hpp"
 #include "robot_simulator_state_estimation/gps_sensor.hpp"
 #include "robot_simulator_state_estimation/noise_model.hpp"
+#include "robot_simulator_state_estimation/noisy_simulator.hpp"
 #include "robot_simulator_state_estimation/observation_schedule.hpp"
+#include "robot_simulator_state_estimation/process_noise.hpp"
 #include "robot_simulator_state_estimation/simulator.hpp"
+#include "robot_simulator_state_estimation/state_estimator.hpp"
+#include "robot_simulator_state_estimation/state_estimator_factory.hpp"
 #include "robot_simulator_state_estimation/type.hpp"
 
 #include <cmath>
@@ -36,6 +40,14 @@ void print_usage(const char* prog) {
         << "  --initial-theta <v>  initial theta [rad]    (default 0)\n"
         << "  --out <csv|none>     write CSV output       (default csv)\n"
         << "  --output <path>      output CSV path        (default output.csv)\n"
+        << "  --process-noise <on|off>\n"
+        << "                       perturb the true trajectory (default off)\n"
+        << "  --process-noise-sigma-x <val>\n"
+        << "                       x noise spectral density [m/sqrt(s)] (default 0.1)\n"
+        << "  --process-noise-sigma-y <val>\n"
+        << "                       y noise spectral density [m/sqrt(s)] (default 0.1)\n"
+        << "  --process-noise-sigma-theta <val>\n"
+        << "                       theta noise spectral density [rad/sqrt(s)] (default 0.1)\n"
         << "  --gps <on|off>       simulate GPS sensor    (default on)\n"
         << "  --gps-period <val>   GPS sampling period [s] (default 0.1)\n"
         << "  --gps-noise <on|off> add GPS noise          (default on)\n"
@@ -52,6 +64,29 @@ void print_usage(const char* prog) {
         << "                       spike std [m]          (default 1.0)\n"
         << "  --gps-out <csv|none> write GPS CSV output   (default csv)\n"
         << "  --gps-output <path>  GPS CSV path           (default gps.csv)\n"
+        << "  --estimator <on|off> run state estimator    (default off)\n"
+        << "  --estimator-type <ekf|kf>\n"
+        << "                       estimator type         (default ekf)\n"
+        << "  --estimator-q-x <val>\n"
+        << "                       x process noise spectral density [m/sqrt(s)] (default 0.1)\n"
+        << "  --estimator-q-y <val>\n"
+        << "                       y process noise spectral density [m/sqrt(s)] (default 0.1)\n"
+        << "  --estimator-q-theta <val>\n"
+        << "                       theta process noise spectral density [rad/sqrt(s)] (default 0.1)\n"
+        << "  --estimator-r-x <val>\n"
+        << "                       x observation std [m] (default: GPS noise covariance)\n"
+        << "  --estimator-r-y <val>\n"
+        << "                       y observation std [m] (default: GPS noise covariance)\n"
+        << "  --estimator-p0-x <val>\n"
+        << "                       initial estimate std x [m] (default 1.0)\n"
+        << "  --estimator-p0-y <val>\n"
+        << "                       initial estimate std y [m] (default 1.0)\n"
+        << "  --estimator-p0-theta <val>\n"
+        << "                       initial estimate std theta [rad] (default 0.5)\n"
+        << "  --estimator-out <csv|none>\n"
+        << "                       write estimate CSV output (default csv)\n"
+        << "  --estimator-output <path>\n"
+        << "                       estimate CSV path      (default estimate.csv)\n"
         << "  -h, --help           show this help\n"
         << "\nCommand-line options override values loaded from --config.\n";
 }
@@ -70,6 +105,10 @@ int main(int argc, char** argv) {
     std::optional<double> opt_init_theta;
     std::optional<bool> opt_out_csv;
     std::optional<std::string> opt_output_path;
+    std::optional<bool> opt_process_noise_enabled;
+    std::optional<double> opt_process_noise_sigma_x;
+    std::optional<double> opt_process_noise_sigma_y;
+    std::optional<double> opt_process_noise_sigma_theta;
     std::optional<bool> opt_gps_enabled;
     std::optional<double> opt_gps_period;
     std::optional<bool> opt_gps_noise_enabled;
@@ -80,6 +119,18 @@ int main(int argc, char** argv) {
     std::optional<double> opt_gps_noise_spike_sigma;
     std::optional<bool> opt_gps_out_csv;
     std::optional<std::string> opt_gps_output_path;
+    std::optional<bool> opt_estimator_enabled;
+    std::optional<std::string> opt_estimator_type;
+    std::optional<double> opt_estimator_q_x;
+    std::optional<double> opt_estimator_q_y;
+    std::optional<double> opt_estimator_q_theta;
+    std::optional<double> opt_estimator_r_x;
+    std::optional<double> opt_estimator_r_y;
+    std::optional<double> opt_estimator_p0_x;
+    std::optional<double> opt_estimator_p0_y;
+    std::optional<double> opt_estimator_p0_theta;
+    std::optional<bool> opt_estimator_out_csv;
+    std::optional<std::string> opt_estimator_output_path;
     int parse_error = 0;
 
     for (int i = 1; i < argc; ++i) {
@@ -210,6 +261,14 @@ int main(int argc, char** argv) {
             } else {
                 opt_output_path = argv[++i];
             }
+        } else if (arg == "--process-noise") {
+            opt_process_noise_enabled = require_on_off("--process-noise");
+        } else if (arg == "--process-noise-sigma-x") {
+            opt_process_noise_sigma_x = require_value("--process-noise-sigma-x");
+        } else if (arg == "--process-noise-sigma-y") {
+            opt_process_noise_sigma_y = require_value("--process-noise-sigma-y");
+        } else if (arg == "--process-noise-sigma-theta") {
+            opt_process_noise_sigma_theta = require_value("--process-noise-sigma-theta");
         } else if (arg == "--gps") {
             opt_gps_enabled = require_on_off("--gps");
         } else if (arg == "--gps-period") {
@@ -248,6 +307,56 @@ int main(int argc, char** argv) {
                 ++parse_error;
             } else {
                 opt_gps_output_path = argv[++i];
+            }
+        } else if (arg == "--estimator") {
+            opt_estimator_enabled = require_on_off("--estimator");
+        } else if (arg == "--estimator-type") {
+            if (i + 1 >= argc) {
+                std::cerr << "Error: missing value for --estimator-type\n";
+                ++parse_error;
+            } else {
+                // The value is not validated here; validate_experiment_config
+                // checks estimator.type after the overrides are merged.
+                opt_estimator_type = argv[++i];
+            }
+        } else if (arg == "--estimator-q-x") {
+            opt_estimator_q_x = require_value("--estimator-q-x");
+        } else if (arg == "--estimator-q-y") {
+            opt_estimator_q_y = require_value("--estimator-q-y");
+        } else if (arg == "--estimator-q-theta") {
+            opt_estimator_q_theta = require_value("--estimator-q-theta");
+        } else if (arg == "--estimator-r-x") {
+            opt_estimator_r_x = require_value("--estimator-r-x");
+        } else if (arg == "--estimator-r-y") {
+            opt_estimator_r_y = require_value("--estimator-r-y");
+        } else if (arg == "--estimator-p0-x") {
+            opt_estimator_p0_x = require_value("--estimator-p0-x");
+        } else if (arg == "--estimator-p0-y") {
+            opt_estimator_p0_y = require_value("--estimator-p0-y");
+        } else if (arg == "--estimator-p0-theta") {
+            opt_estimator_p0_theta = require_value("--estimator-p0-theta");
+        } else if (arg == "--estimator-out") {
+            if (i + 1 >= argc) {
+                std::cerr << "Error: missing value for --estimator-out\n";
+                ++parse_error;
+            } else {
+                const std::string format = argv[++i];
+                if (format == "csv") {
+                    opt_estimator_out_csv = true;
+                } else if (format == "none") {
+                    opt_estimator_out_csv = false;
+                } else {
+                    std::cerr << "Error: invalid format for --estimator-out: '" << format
+                              << "' (expected 'csv' or 'none')\n";
+                    ++parse_error;
+                }
+            }
+        } else if (arg == "--estimator-output") {
+            if (i + 1 >= argc) {
+                std::cerr << "Error: missing value for --estimator-output\n";
+                ++parse_error;
+            } else {
+                opt_estimator_output_path = argv[++i];
             }
         } else if (arg == "-h" || arg == "--help") {
             print_usage(argv[0]);
@@ -333,6 +442,54 @@ int main(int argc, char** argv) {
     if (opt_gps_output_path) {
         config.sensors.gps.output.path = *opt_gps_output_path;
     }
+    if (opt_process_noise_enabled) {
+        config.process_noise.enabled = *opt_process_noise_enabled;
+    }
+    if (opt_process_noise_sigma_x) {
+        config.process_noise.sigma_x = *opt_process_noise_sigma_x;
+    }
+    if (opt_process_noise_sigma_y) {
+        config.process_noise.sigma_y = *opt_process_noise_sigma_y;
+    }
+    if (opt_process_noise_sigma_theta) {
+        config.process_noise.sigma_theta = *opt_process_noise_sigma_theta;
+    }
+    if (opt_estimator_enabled) {
+        config.estimator.enabled = *opt_estimator_enabled;
+    }
+    if (opt_estimator_type) {
+        config.estimator.type = *opt_estimator_type;
+    }
+    if (opt_estimator_q_x) {
+        config.estimator.q_x = *opt_estimator_q_x;
+    }
+    if (opt_estimator_q_y) {
+        config.estimator.q_y = *opt_estimator_q_y;
+    }
+    if (opt_estimator_q_theta) {
+        config.estimator.q_theta = *opt_estimator_q_theta;
+    }
+    if (opt_estimator_r_x) {
+        config.estimator.r_x = *opt_estimator_r_x;
+    }
+    if (opt_estimator_r_y) {
+        config.estimator.r_y = *opt_estimator_r_y;
+    }
+    if (opt_estimator_p0_x) {
+        config.estimator.p0_x = *opt_estimator_p0_x;
+    }
+    if (opt_estimator_p0_y) {
+        config.estimator.p0_y = *opt_estimator_p0_y;
+    }
+    if (opt_estimator_p0_theta) {
+        config.estimator.p0_theta = *opt_estimator_p0_theta;
+    }
+    if (opt_estimator_out_csv) {
+        config.estimator.output.write_csv = *opt_estimator_out_csv;
+    }
+    if (opt_estimator_output_path) {
+        config.estimator.output.path = *opt_estimator_output_path;
+    }
 
     {
         const rsse::NoiseParamGivens noise_given{opt_gps_noise_sigma.has_value(),
@@ -354,7 +511,16 @@ int main(int argc, char** argv) {
         }
     }
 
-    rsse::Simulator simulator(config.simulation, config.initial_state);
+    // Process noise perturbs the true trajectory with feedback (the
+    // perturbed state is the starting point of the next step). It gets its
+    // own RNG instance, separate from the GPS observation-noise RNG.
+    std::unique_ptr<rsse::ProcessNoiseModel> process_noise;
+    if (config.process_noise.enabled) {
+        process_noise = rsse::create_process_noise_model(config.process_noise);
+    }
+    std::mt19937 process_rng(config.simulation.seed);
+    rsse::NoisySimulator noisy_sim(config.simulation, config.initial_state,
+                                   std::move(process_noise), process_rng);
 
     // GPS sensor machinery: the schedule decides when to observe, the sensor
     // produces the clean observation, and the noise model perturbs it. The
@@ -370,32 +536,78 @@ int main(int argc, char** argv) {
         }
     }
 
+    // State estimator: runs alongside the simulation when enabled; the
+    // factory selects EKF or KF by estimator.type. The filter builds
+    // Q = diag(q^2 * dt) itself on every predict call from the spectral
+    // density; P0 holds the initial estimate variances (both derived by the
+    // factory). R comes from the explicit r_x / r_y settings when both are
+    // given, otherwise from the GPS noise model (zero when GPS noise is
+    // disabled).
+    std::unique_ptr<rsse::StateEstimator> estimator;
+    if (config.estimator.enabled) {
+        if (config.estimator.r_x.has_value() != config.estimator.r_y.has_value()) {
+            std::cerr << "Warning: only one of estimator.r_x / estimator.r_y is set; "
+                         "R is derived from the GPS noise covariance instead.\n";
+        }
+        Eigen::Matrix2d R;
+        if (config.estimator.r_x.has_value() && config.estimator.r_y.has_value()) {
+            R = Eigen::Matrix2d::Zero();
+            R(0, 0) = *config.estimator.r_x * *config.estimator.r_x;
+            R(1, 1) = *config.estimator.r_y * *config.estimator.r_y;
+        } else {
+            R = gps_noise ? gps_noise->covariance() : Eigen::Matrix2d::Zero();
+        }
+        estimator = rsse::create_state_estimator(config.estimator, config.initial_state, R);
+    }
+
     std::vector<rsse::TrajectoryPoint> trajectory;
     std::vector<rsse::ObservationSample> observations;
+    std::vector<rsse::EstimateSample> estimates;
     const long n_steps =
         static_cast<long>(std::lround(config.simulation.duration / config.simulation.dt));
     trajectory.reserve(static_cast<std::size_t>(n_steps) + 1);
+    if (estimator) {
+        estimates.reserve(static_cast<std::size_t>(n_steps) + 1);
+    }
 
-    // Record an observation at the current simulator state (with noise if
-    // configured). Called at t = 0 and whenever the schedule says due.
-    auto record_observation = [&](double time) {
-        rsse::Observation obs = gps_sensor.observe(simulator.state());
+    // Compute an observation at the current (perturbed) simulator state (with
+    // noise if configured). Called at t = 0 and whenever the schedule says due;
+    // the result feeds both the observation log and the estimator update.
+    auto compute_observation = [&]() -> rsse::Observation {
+        rsse::Observation obs = gps_sensor.observe(noisy_sim.state());
         if (gps_noise) {
             obs = gps_noise->apply(obs, gps_rng);
         }
-        observations.push_back({time, obs});
+        return obs;
     };
 
-    trajectory.push_back({0.0, simulator.state()});
+    trajectory.push_back({0.0, noisy_sim.state()});
     if (gps_schedule && gps_schedule->due(0.0)) {
-        record_observation(0.0);
+        const rsse::Observation obs = compute_observation();
+        observations.push_back({0.0, obs});
+        if (estimator) {
+            estimator->update(obs);
+        }
+    }
+    if (estimator) {
+        estimates.push_back({0.0, estimator->state()});
     }
     for (long k = 1; k <= n_steps; ++k) {
-        simulator.step(config.control);
+        if (estimator) {
+            estimator->predict(config.control, config.simulation.dt);
+        }
+        noisy_sim.step(config.control);
         const double time = k * config.simulation.dt;
-        trajectory.push_back({time, simulator.state()});
+        trajectory.push_back({time, noisy_sim.state()});
         if (gps_schedule && gps_schedule->due(time)) {
-            record_observation(time);
+            const rsse::Observation obs = compute_observation();
+            observations.push_back({time, obs});
+            if (estimator) {
+                estimator->update(obs);
+            }
+        }
+        if (estimator) {
+            estimates.push_back({time, estimator->state()});
         }
     }
 
@@ -406,6 +618,11 @@ int main(int argc, char** argv) {
     }
     if (gps_schedule && config.sensors.gps.output.write_csv) {
         if (!rsse::write_observation_csv(config.sensors.gps.output.path, observations)) {
+            return 1;
+        }
+    }
+    if (estimator && config.estimator.output.write_csv) {
+        if (!rsse::write_estimate_csv(config.estimator.output.path, estimates)) {
             return 1;
         }
     }
@@ -424,6 +641,16 @@ int main(int argc, char** argv) {
         }
     } else {
         summary << "; GPS disabled";
+    }
+    if (estimator) {
+        summary << "; estimator: " << estimates.size() << " estimates";
+        if (config.estimator.output.write_csv) {
+            summary << ", wrote " << config.estimator.output.path;
+        } else {
+            summary << ", no estimate output file written";
+        }
+    } else {
+        summary << "; estimator disabled";
     }
     std::cout << summary.str() << '\n';
     return 0;

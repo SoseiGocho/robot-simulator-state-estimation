@@ -31,6 +31,18 @@ struct ObservationSample {
 // Returns true on success, false on failure (for example when the file cannot be opened).
 bool write_observation_csv(const std::string& path, const std::vector<ObservationSample>& samples);
 
+// A single recorded state estimate: the simulation time and the estimated
+// state (x, y, theta).
+struct EstimateSample {
+    double time;
+    State estimate;
+};
+
+// Serialize state estimates to a headered CSV file with the header
+// "time,est_x,est_y,est_theta". An existing file at `path` is overwritten.
+// Returns true on success, false on failure (for example when the file cannot be opened).
+bool write_estimate_csv(const std::string& path, const std::vector<EstimateSample>& samples);
+
 }
 
 #endif

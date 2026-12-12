@@ -102,3 +102,63 @@ add_test(
     NAME test_observation_schedule
     COMMAND test_observation_schedule
 )
+
+add_executable(test_process_noise
+    test_process_noise.cpp
+)
+
+target_link_libraries(test_process_noise
+    PRIVATE
+        robot_simulator_state_estimation_lib
+        GTest::gtest_main
+)
+
+add_test(
+    NAME test_process_noise
+    COMMAND test_process_noise
+)
+
+add_executable(test_noisy_simulator
+    test_noisy_simulator.cpp
+)
+
+target_link_libraries(test_noisy_simulator
+    PRIVATE
+        robot_simulator_state_estimation_lib
+        GTest::gtest_main
+)
+
+add_test(
+    NAME test_noisy_simulator
+    COMMAND test_noisy_simulator
+)
+
+add_executable(test_ekf
+    test_ekf.cpp
+)
+
+target_link_libraries(test_ekf
+    PRIVATE
+        robot_simulator_state_estimation_lib
+        GTest::gtest_main
+)
+
+add_test(
+    NAME test_ekf
+    COMMAND test_ekf
+)
+
+add_executable(test_kf
+    test_kf.cpp
+)
+
+target_link_libraries(test_kf
+    PRIVATE
+        robot_simulator_state_estimation_lib
+        GTest::gtest_main
+)
+
+add_test(
+    NAME test_kf
+    COMMAND test_kf
+)
