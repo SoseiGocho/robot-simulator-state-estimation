@@ -1,5 +1,5 @@
 #include "robot_simulator_state_estimation/extended_kalman_filter.hpp"
-#include "robot_simulator_state_estimation/motion_model.hpp"
+#include "robot_simulator_state_estimation/integrator.hpp"
 #include "robot_simulator_state_estimation/type.hpp"
 
 #include <cmath>
@@ -16,17 +16,18 @@ constexpr double kTwoPi = 6.28318530717958647693;
 
 }  // namespace
 
-// Predict-only (no update): the state follows MotionModel exactly when Q = 0.
-TEST(ExtendedKalmanFilterTest, PredictMatchesMotionModel) {
+// Predict-only (no update): the state follows the EKF's integrator (default
+// Euler) exactly when Q = 0.
+TEST(ExtendedKalmanFilterTest, PredictMatchesEulerIntegrator) {
     const rsse::State x0{0.0, 0.0, 0.0};
     rsse::ExtendedKalmanFilter ekf(x0, Eigen::Matrix3d::Identity(),
                                    Eigen::Matrix3d::Zero(), Eigen::Matrix2d::Zero());
-    rsse::MotionModel motion;
+    rsse::EulerIntegrator euler(std::make_unique<rsse::UnicycleKinematics>());
     const rsse::Control u{1.0, 0.2};
     rsse::State expected = x0;
     for (int k = 0; k < 50; ++k) {
         ekf.predict(u, 0.01);
-        expected = motion.predict(expected, u, 0.01);
+        expected = euler.step(expected, u, 0.01);
         EXPECT_TRUE(ekf.state().isApprox(expected, 1e-12));
     }
 }
@@ -137,7 +138,7 @@ TEST(ExtendedKalmanFilterTest, ThetaWrappedAfterUpdate) {
 // A consistent model with exact observations tracks the truth (straight line
 // v=1, w=0: truth x grows linearly, estimate converges).
 TEST(ExtendedKalmanFilterTest, TracksConsistentTruth) {
-    rsse::MotionModel motion;
+    rsse::EulerIntegrator euler(std::make_unique<rsse::UnicycleKinematics>());
     const rsse::Control u{1.0, 0.0};  // straight line
     rsse::State truth = rsse::State{0.0, 0.0, 0.0};
 
@@ -148,7 +149,7 @@ TEST(ExtendedKalmanFilterTest, TracksConsistentTruth) {
     const double dt = 0.01;
     for (int k = 0; k < 500; ++k) {
         ekf.predict(u, dt);
-        truth = motion.predict(truth, u, dt);
+        truth = euler.step(truth, u, dt);
         const rsse::Observation z{truth[0], truth[1]};  // exact position
         ekf.update(z);
     }
