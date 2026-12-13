@@ -84,7 +84,6 @@ public:
         const State stage3 = state + k2 * (dt / 2.0);
         const State k3 = kinematics_->derivative(stage3, control);
         const State stage4 = state + k3 * dt;
-        const State k4 = kinematics_->derivative(stage4, control);
 
         const Eigen::Matrix3d J1 = kinematics_->jacobian(state, control);
         const Eigen::Matrix3d J2 = kinematics_->jacobian(stage2, control) * (identity + (dt / 2.0) * J1);
