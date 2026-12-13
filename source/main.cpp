@@ -1,23 +1,12 @@
 #include "robot_simulator_state_estimation/config.hpp"
 #include "robot_simulator_state_estimation/csv_writer.hpp"
-#include "robot_simulator_state_estimation/gps_sensor.hpp"
-#include "robot_simulator_state_estimation/noise_model.hpp"
-#include "robot_simulator_state_estimation/noisy_simulator.hpp"
-#include "robot_simulator_state_estimation/observation_schedule.hpp"
-#include "robot_simulator_state_estimation/process_noise.hpp"
-#include "robot_simulator_state_estimation/simulator.hpp"
-#include "robot_simulator_state_estimation/state_estimator.hpp"
-#include "robot_simulator_state_estimation/state_estimator_factory.hpp"
+#include "robot_simulator_state_estimation/experiment_runner.hpp"
 #include "robot_simulator_state_estimation/type.hpp"
 
-#include <cmath>
-#include <cstddef>
 #include <cstdint>
 #include <iostream>
 #include <limits>
-#include <memory>
 #include <optional>
-#include <random>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -511,129 +500,36 @@ int main(int argc, char** argv) {
         }
     }
 
-    // Process noise perturbs the true trajectory with feedback (the
-    // perturbed state is the starting point of the next step). It gets its
-    // own RNG instance, separate from the GPS observation-noise RNG.
-    std::unique_ptr<rsse::ProcessNoiseModel> process_noise;
-    if (config.process_noise.enabled) {
-        process_noise = rsse::create_process_noise_model(config.process_noise);
-    }
-    std::mt19937 process_rng(config.simulation.seed);
-    rsse::NoisySimulator noisy_sim(config.simulation, config.initial_state,
-                                   std::move(process_noise), process_rng);
-
-    // GPS sensor machinery: the schedule decides when to observe, the sensor
-    // produces the clean observation, and the noise model perturbs it. The
-    // RNG is seeded from the experiment seed so runs are reproducible.
-    std::unique_ptr<rsse::ObservationSchedule> gps_schedule;
-    std::unique_ptr<rsse::NoiseModel> gps_noise;
-    std::mt19937 gps_rng(config.simulation.seed);
-    rsse::GpsSensor gps_sensor;
-    if (config.sensors.gps.enabled) {
-        gps_schedule = std::make_unique<rsse::ObservationSchedule>(config.sensors.gps.period);
-        if (config.sensors.gps.noise.enabled) {
-            gps_noise = rsse::create_noise_model(config.sensors.gps.noise);
-        }
-    }
-
-    // State estimator: runs alongside the simulation when enabled; the
-    // factory selects EKF or KF by estimator.type. The filter builds
-    // Q = diag(q^2 * dt) itself on every predict call from the spectral
-    // density; P0 holds the initial estimate variances (both derived by the
-    // factory). R comes from the explicit r_x / r_y settings when both are
-    // given, otherwise from the GPS noise model (zero when GPS noise is
-    // disabled).
-    std::unique_ptr<rsse::StateEstimator> estimator;
-    if (config.estimator.enabled) {
-        if (config.estimator.r_x.has_value() != config.estimator.r_y.has_value()) {
-            std::cerr << "Warning: only one of estimator.r_x / estimator.r_y is set; "
-                         "R is derived from the GPS noise covariance instead.\n";
-        }
-        Eigen::Matrix2d R;
-        if (config.estimator.r_x.has_value() && config.estimator.r_y.has_value()) {
-            R = Eigen::Matrix2d::Zero();
-            R(0, 0) = *config.estimator.r_x * *config.estimator.r_x;
-            R(1, 1) = *config.estimator.r_y * *config.estimator.r_y;
-        } else {
-            R = gps_noise ? gps_noise->covariance() : Eigen::Matrix2d::Zero();
-        }
-        estimator = rsse::create_state_estimator(config.estimator, config.initial_state, R);
-    }
-
-    std::vector<rsse::TrajectoryPoint> trajectory;
-    std::vector<rsse::ObservationSample> observations;
-    std::vector<rsse::EstimateSample> estimates;
-    const long n_steps =
-        static_cast<long>(std::lround(config.simulation.duration / config.simulation.dt));
-    trajectory.reserve(static_cast<std::size_t>(n_steps) + 1);
-    if (estimator) {
-        estimates.reserve(static_cast<std::size_t>(n_steps) + 1);
-    }
-
-    // Compute an observation at the current (perturbed) simulator state (with
-    // noise if configured). Called at t = 0 and whenever the schedule says due;
-    // the result feeds both the observation log and the estimator update.
-    auto compute_observation = [&]() -> rsse::Observation {
-        rsse::Observation obs = gps_sensor.observe(noisy_sim.state());
-        if (gps_noise) {
-            obs = gps_noise->apply(obs, gps_rng);
-        }
-        return obs;
-    };
-
-    trajectory.push_back({0.0, noisy_sim.state()});
-    if (gps_schedule && gps_schedule->due(0.0)) {
-        const rsse::Observation obs = compute_observation();
-        observations.push_back({0.0, obs});
-        if (estimator) {
-            estimator->update(obs);
-        }
-    }
-    if (estimator) {
-        estimates.push_back({0.0, estimator->state()});
-    }
-    for (long k = 1; k <= n_steps; ++k) {
-        if (estimator) {
-            estimator->predict(config.control, config.simulation.dt);
-        }
-        noisy_sim.step(config.control);
-        const double time = k * config.simulation.dt;
-        trajectory.push_back({time, noisy_sim.state()});
-        if (gps_schedule && gps_schedule->due(time)) {
-            const rsse::Observation obs = compute_observation();
-            observations.push_back({time, obs});
-            if (estimator) {
-                estimator->update(obs);
-            }
-        }
-        if (estimator) {
-            estimates.push_back({time, estimator->state()});
-        }
+    rsse::ExperimentRunner runner(config);
+    const rsse::ExperimentResult result = runner.run();
+    for (const std::string& warning : result.warnings) {
+        std::cerr << "Warning: " << warning << '\n';
     }
 
     if (config.output.write_csv) {
-        if (!rsse::write_csv(config.output.path, trajectory)) {
+        if (!rsse::write_csv(config.output.path, result.trajectory)) {
             return 1;
         }
     }
-    if (gps_schedule && config.sensors.gps.output.write_csv) {
-        if (!rsse::write_observation_csv(config.sensors.gps.output.path, observations)) {
+    if (config.sensors.gps.enabled && config.sensors.gps.output.write_csv) {
+        if (!rsse::write_observation_csv(config.sensors.gps.output.path, result.observations)) {
             return 1;
         }
     }
-    if (estimator && config.estimator.output.write_csv) {
-        if (!rsse::write_estimate_csv(config.estimator.output.path, estimates)) {
+    if (config.estimator.enabled && config.estimator.output.write_csv) {
+        if (!rsse::write_estimate_csv(config.estimator.output.path, result.estimates)) {
             return 1;
         }
     }
 
+    const long n_steps = static_cast<long>(result.trajectory.size()) - 1;
     std::ostringstream summary;
-    summary << "Simulated " << n_steps << " steps (" << trajectory.size()
+    summary << "Simulated " << n_steps << " steps (" << result.trajectory.size()
             << " samples). "
             << (config.output.write_csv ? ("Wrote " + config.output.path)
                                         : "No output file written");
-    if (gps_schedule) {
-        summary << "; GPS: " << observations.size() << " observations";
+    if (config.sensors.gps.enabled) {
+        summary << "; GPS: " << result.observations.size() << " observations";
         if (config.sensors.gps.output.write_csv) {
             summary << ", wrote " << config.sensors.gps.output.path;
         } else {
@@ -642,8 +538,8 @@ int main(int argc, char** argv) {
     } else {
         summary << "; GPS disabled";
     }
-    if (estimator) {
-        summary << "; estimator: " << estimates.size() << " estimates";
+    if (config.estimator.enabled) {
+        summary << "; estimator: " << result.estimates.size() << " estimates";
         if (config.estimator.output.write_csv) {
             summary << ", wrote " << config.estimator.output.path;
         } else {
