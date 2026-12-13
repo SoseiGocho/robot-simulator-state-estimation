@@ -64,3 +64,44 @@ TEST(ExactIntegratorTest, TinyOmegaStaysFiniteAndMatchesStraight) {
     EXPECT_TRUE(tiny.allFinite());
     EXPECT_TRUE(tiny.isApprox(straight, 1e-9));
 }
+
+// RK4 with omega=0 reduces to Euler (= Exact): all stages share theta.
+TEST(RK4IntegratorTest, MatchesEulerForZeroOmega) {
+    rsse::RK4Integrator rk4(std::make_unique<rsse::UnicycleKinematics>());
+    rsse::EulerIntegrator euler(std::make_unique<rsse::UnicycleKinematics>());
+    const rsse::State s{1.0, -2.0, 0.7};
+    const rsse::Control u{1.5, 0.0};
+    EXPECT_TRUE(rk4.step(s, u, 0.3).isApprox(euler.step(s, u, 0.3), 1e-12));
+}
+
+// RK4 is closer to the exact solution than Euler for a turning control.
+TEST(RK4IntegratorTest, MoreAccurateThanEuler) {
+    rsse::RK4Integrator rk4(std::make_unique<rsse::UnicycleKinematics>());
+    rsse::EulerIntegrator euler(std::make_unique<rsse::UnicycleKinematics>());
+    rsse::ExactIntegrator exact;
+    const rsse::State s{0.0, 0.0, 0.0};
+    const rsse::Control u{1.0, 0.5};
+    const double dt = 0.1;
+    const double rk4_err = (rk4.step(s, u, dt) - exact.step(s, u, dt)).norm();
+    const double euler_err = (euler.step(s, u, dt) - exact.step(s, u, dt)).norm();
+    EXPECT_LT(rk4_err, euler_err);
+}
+
+// Analytic RK4 jacobian matches the central-difference jacobian of step.
+// (Finite differences are used ONLY here, to validate the analytic form.)
+TEST(RK4IntegratorTest, JacobianMatchesFiniteDifference) {
+    rsse::RK4Integrator rk4(std::make_unique<rsse::UnicycleKinematics>());
+    const rsse::State s{0.3, -0.7, 0.9};
+    const rsse::Control u{1.2, 0.4};
+    const double dt = 0.05;
+    const Eigen::Matrix3d analytic = rk4.jacobian(s, u, dt);
+
+    const double h = 1e-6;
+    Eigen::Matrix3d numeric = Eigen::Matrix3d::Zero();
+    for (int j = 0; j < 3; ++j) {
+        rsse::State sp = s, sm = s;
+        sp[j] += h; sm[j] -= h;
+        numeric.col(j) = (rk4.step(sp, u, dt) - rk4.step(sm, u, dt)) / (2.0 * h);
+    }
+    EXPECT_TRUE(analytic.isApprox(numeric, 1e-5));
+}

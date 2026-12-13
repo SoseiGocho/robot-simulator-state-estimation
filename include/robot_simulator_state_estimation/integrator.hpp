@@ -46,6 +46,57 @@ private:
     std::unique_ptr<Kinematics> kinematics_;
 };
 
+// RK4 is a generic Integrator that works with any Kinematics, using the
+// classic 4-stage Runge-Kutta scheme:
+//   k1 = f(x), k2 = f(x + dt/2*k1), k3 = f(x + dt/2*k2), k4 = f(x + dt*k3)
+//   x1 = x + dt/6*(k1 + 2*k2 + 2*k3 + k4)
+// The Jacobian is composed analytically via the chain rule (no numerical
+// differentiation). With A_i = df/dx evaluated at stage i's state and
+// J_i = d(stage-i increment)/dx:
+//   J1 = A1
+//   J2 = A2*(I + dt/2*J1)
+//   J3 = A3*(I + dt/2*J2)
+//   J4 = A4*(I + dt*J3)
+//   F  = I + dt/6*(J1 + 2*J2 + 2*J3 + J4)
+// theta is NOT wrapped.
+class RK4Integrator final : public Integrator {
+public:
+    explicit RK4Integrator(std::unique_ptr<Kinematics> kinematics)
+        : kinematics_(std::move(kinematics)) {}
+
+    // Classic 4-stage Runge-Kutta step.
+    State step(const State& state, const Control& control, double dt) const override {
+        const State k1 = kinematics_->derivative(state, control);
+        const State k2 = kinematics_->derivative(state + k1 * (dt / 2.0), control);
+        const State k3 = kinematics_->derivative(state + k2 * (dt / 2.0), control);
+        const State k4 = kinematics_->derivative(state + k3 * dt, control);
+        return state + (k1 + k2 * 2.0 + k3 * 2.0 + k4) * (dt / 6.0);
+    }
+
+    // Analytic chain-rule Jacobian of the RK4 step. Each A_i is evaluated at
+    // the same stage state used by `step`, so the composition matches the
+    // discrete-time derivative of `step` exactly.
+    Eigen::Matrix3d jacobian(const State& state, const Control& control, double dt) const override {
+        const Eigen::Matrix3d identity = Eigen::Matrix3d::Identity();
+        const State k1 = kinematics_->derivative(state, control);
+        const State stage2 = state + k1 * (dt / 2.0);
+        const State k2 = kinematics_->derivative(stage2, control);
+        const State stage3 = state + k2 * (dt / 2.0);
+        const State k3 = kinematics_->derivative(stage3, control);
+        const State stage4 = state + k3 * dt;
+        const State k4 = kinematics_->derivative(stage4, control);
+
+        const Eigen::Matrix3d J1 = kinematics_->jacobian(state, control);
+        const Eigen::Matrix3d J2 = kinematics_->jacobian(stage2, control) * (identity + (dt / 2.0) * J1);
+        const Eigen::Matrix3d J3 = kinematics_->jacobian(stage3, control) * (identity + (dt / 2.0) * J2);
+        const Eigen::Matrix3d J4 = kinematics_->jacobian(stage4, control) * (identity + dt * J3);
+        return identity + (dt / 6.0) * (J1 + J2 * 2.0 + J3 * 2.0 + J4);
+    }
+
+private:
+    std::unique_ptr<Kinematics> kinematics_;
+};
+
 // Exact integrates the unicycle model with the closed-form arc solution for
 // a constant control (v, omega) over dt. It does NOT use Kinematics: the
 // unicycle arc is known analytically, so ExactIntegrator is unicycle-only
