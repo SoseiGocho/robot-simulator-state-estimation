@@ -21,3 +21,46 @@ TEST(EulerIntegratorTest, JacobianIsIdentityPlusJtimesDt) {
     expected(1, 2) = 0.1;  // v*cos(0)*dt = 1*0.1
     EXPECT_TRUE(e.jacobian(rsse::State{0.0, 0.0, 0.0}, rsse::Control{1.0, 0.5}, 0.1).isApprox(expected, 1e-12));
 }
+
+// Exact with omega=0 must equal pure translation (s=1), matching Euler exactly.
+TEST(ExactIntegratorTest, MatchesEulerForZeroOmega) {
+    rsse::ExactIntegrator exact;
+    rsse::EulerIntegrator euler(std::make_unique<rsse::UnicycleKinematics>());
+    const rsse::State s{1.0, -2.0, 0.7};
+    const rsse::Control u{1.5, 0.0};  // omega = 0
+    EXPECT_TRUE(exact.step(s, u, 0.3).isApprox(euler.step(s, u, 0.3), 1e-12));
+}
+
+// Exact arc, hand-computed: v=1, omega=pi, dt=1 (half circle, radius 1/pi).
+// s = sinc(pi/2) = 2/pi; start (0,0,0) -> (0, 2/pi, pi).
+TEST(ExactIntegratorTest, HalfCircleArc) {
+    rsse::ExactIntegrator exact;
+    const rsse::State expected{0.0, 2.0 / kPi, kPi};
+    EXPECT_TRUE(exact.step(rsse::State{0.0, 0.0, 0.0}, rsse::Control{1.0, kPi}, 1.0).isApprox(expected, 1e-12));
+}
+
+// Exact jacobian on the half-circle case: F(0,2) = -v dt sin(theta+w dt/2) s = -2/pi.
+TEST(ExactIntegratorTest, JacobianHalfCircle) {
+    rsse::ExactIntegrator exact;
+    Eigen::Matrix3d expected = Eigen::Matrix3d::Identity();
+    expected(0, 2) = -2.0 / kPi;  // -1*1*sin(pi/2)*(2/pi)
+    EXPECT_TRUE(exact.jacobian(rsse::State{0.0, 0.0, 0.0}, rsse::Control{1.0, kPi}, 1.0).isApprox(expected, 1e-12));
+}
+
+// omega exactly 0 must not produce NaN (the sinc 0/0 branch).
+TEST(ExactIntegratorTest, ZeroOmegaNoNaN) {
+    rsse::ExactIntegrator exact;
+    const rsse::State next = exact.step(rsse::State{0.0, 0.0, 0.0}, rsse::Control{1.0, 0.0}, 0.5);
+    EXPECT_TRUE(next.allFinite());
+    EXPECT_TRUE(exact.jacobian(rsse::State{0.0, 0.0, 0.0}, rsse::Control{1.0, 0.0}, 0.5).allFinite());
+}
+
+// Tiny omega: no NaN and agrees with the zero-omega (straight) result.
+TEST(ExactIntegratorTest, TinyOmegaStaysFiniteAndMatchesStraight) {
+    rsse::ExactIntegrator exact;
+    const rsse::State s{0.0, 0.0, 0.0};
+    const rsse::State tiny = exact.step(s, rsse::Control{1.0, 1e-12}, 0.01);
+    const rsse::State straight = exact.step(s, rsse::Control{1.0, 0.0}, 0.01);
+    EXPECT_TRUE(tiny.allFinite());
+    EXPECT_TRUE(tiny.isApprox(straight, 1e-9));
+}
