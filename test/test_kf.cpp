@@ -2,6 +2,7 @@
 #include "robot_simulator_state_estimation/extended_kalman_filter.hpp"
 #include "robot_simulator_state_estimation/linear_kalman_filter.hpp"
 #include "robot_simulator_state_estimation/motion_model.hpp"
+#include "robot_simulator_state_estimation/noise_model.hpp"
 #include "robot_simulator_state_estimation/state_estimator_factory.hpp"
 #include "robot_simulator_state_estimation/type.hpp"
 
@@ -200,4 +201,48 @@ TEST(StateEstimatorFactoryTest, UnknownTypeThrows) {
     EXPECT_THROW(rsse::create_state_estimator(config, rsse::State::Zero(),
                                               Eigen::Matrix2d::Zero()),
                  std::invalid_argument);
+}
+
+// --- derive_observation_covariance ---
+
+// Both r_x and r_y set: R = diag(r_x^2, r_y^2), no warning.
+TEST(DeriveObservationCovarianceTest, ExplicitBothComponents) {
+    rsse::EstimatorConfig est;
+    est.r_x = 0.5; est.r_y = 0.3;
+    std::string warning = "sentinel";
+    const Eigen::Matrix2d R = rsse::derive_observation_covariance(est, nullptr, warning);
+    EXPECT_DOUBLE_EQ(R(0, 0), 0.25);
+    EXPECT_DOUBLE_EQ(R(1, 1), 0.09);
+    EXPECT_DOUBLE_EQ(R(0, 1), 0.0);
+    EXPECT_TRUE(warning.empty());
+}
+
+// Neither set + GPS noise present: R = gps_noise->covariance(), no warning.
+TEST(DeriveObservationCovarianceTest, FallbackToGpsNoise) {
+    rsse::EstimatorConfig est;  // r_x / r_y unset
+    const rsse::GaussianNoise noise(0.2);  // covariance = 0.04 * I
+    std::string warning = "sentinel";
+    const Eigen::Matrix2d R = rsse::derive_observation_covariance(est, &noise, warning);
+    EXPECT_TRUE(R.isApprox(0.04 * Eigen::Matrix2d::Identity(), 1e-12));
+    EXPECT_TRUE(warning.empty());
+}
+
+// Neither set + no GPS noise: R = 0, no warning.
+TEST(DeriveObservationCovarianceTest, FallbackToZero) {
+    rsse::EstimatorConfig est;
+    std::string warning = "sentinel";
+    const Eigen::Matrix2d R = rsse::derive_observation_covariance(est, nullptr, warning);
+    EXPECT_TRUE(R.isApprox(Eigen::Matrix2d::Zero(), 1e-12));
+    EXPECT_TRUE(warning.empty());
+}
+
+// Only r_x set: falls back to GPS covariance and sets the warning.
+TEST(DeriveObservationCovarianceTest, PartialRSetsWarning) {
+    rsse::EstimatorConfig est;
+    est.r_x = 0.5;  // r_y unset
+    const rsse::GaussianNoise noise(0.2);
+    std::string warning;
+    const Eigen::Matrix2d R = rsse::derive_observation_covariance(est, &noise, warning);
+    EXPECT_TRUE(R.isApprox(0.04 * Eigen::Matrix2d::Identity(), 1e-12));  // GPS fallback
+    EXPECT_FALSE(warning.empty());
 }
