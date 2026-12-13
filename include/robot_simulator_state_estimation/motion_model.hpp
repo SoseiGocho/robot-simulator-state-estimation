@@ -3,22 +3,10 @@
 
 #include <cmath>
 
+#include "robot_simulator_state_estimation/angle.hpp"
 #include "robot_simulator_state_estimation/type.hpp"
 
 namespace robot_simulator_state_estimation {
-
-namespace detail {
-
-// Wrap an angle into [-pi, pi]. Angles already in range are returned unchanged.
-inline double normalize_angle(double angle) {
-    constexpr double kPi = 3.14159265358979323846;
-    if (angle > kPi || angle < -kPi) {
-        return std::atan2(std::sin(angle), std::cos(angle));
-    }
-    return angle;
-}
-
-}  // namespace detail
 
 class MotionModel {
 public:

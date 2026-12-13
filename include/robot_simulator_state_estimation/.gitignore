@@ -3,6 +3,7 @@
 
 !/.gitignore
 
+!/angle.hpp
 !/config.hpp
 !/csv_writer.hpp
 !/experiment_runner.hpp
