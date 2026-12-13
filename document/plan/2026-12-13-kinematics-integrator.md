@@ -118,7 +118,7 @@ KF の θ=0 回り固定線形化は意図されたモデル不一致機能（�
   - `class Kinematics`（抽象・namespace `robot_simulator_state_estimation`）— `virtual State derivative(const State& state, const Control& control) const = 0`、`virtual Eigen::Matrix3d jacobian(const State& state, const Control& control) const = 0`、`virtual ~Kinematics() = default`
   - `class UnicycleKinematics final : public Kinematics` — デフォルトコンストラクタ可能
 
-- [ ] **Step 1: 失敗するテストを書く**
+- [x] **Step 1: 失敗するテストを書く**
 
 `test/test_kinematics.cpp` を新規作成し、`test/CMakeLists.txt` に `test_kinematics` の 3 セットを、`test/.gitignore` に `!/test_kinematics.cpp` を、`include/robot_simulator_state_estimation/.gitignore` に `!/kinematics.hpp` を追記する。`AGENTS.md` の test 一覧にも追記する。最低限次のテストを置く:
 
@@ -162,21 +162,21 @@ TEST(UnicycleKinematicsTest, JacobianAtHalfPiTheta) {
 
 （実装者は追加ケースを自由にしてよいが、上記の正確な値は変えない。）
 
-- [ ] **Step 2: ビルドして RED を確認する**
+- [x] **Step 2: ビルドして RED を確認する**
 
 Run: `cmake --preset debug && cmake --build --preset debug --parallel --target test_kinematics && ctest --preset debug -R test_kinematics`
 Expected: コンパイルエラー（`kinematics.hpp` / `UnicycleKinematics` 未定義）— valid な RED
 
-- [ ] **Step 3: `kinematics.hpp` に実装する**
+- [x] **Step 3: `kinematics.hpp` に実装する**
 
 `#include <Eigen/Dense>`・`#include <cmath>`・`type.hpp`。doc comment に「`Kinematics` は連続時間 ODE の単一の真実源。`derivative` は f(x,u)、`jacobian` は ∂f/∂x の解析的ヤコビアン」と書く。`UnicycleKinematics::derivative` は `State{u[0]*cos(s[2]), u[0]*sin(s[2]), u[1]}`、`jacobian` は第 3 列のみ非零（`J(0,2) = -u[0]*sin(s[2])`、`J(1,2) = u[0]*cos(s[2])`、他 0）を返す。
 
-- [ ] **Step 4: ビルドして GREEN を確認する**
+- [x] **Step 4: ビルドして GREEN を確認する**
 
 Run: `cmake --build --preset debug --parallel --target test_kinematics && ctest --preset debug -R test_kinematics`
 Expected: PASS
 
-- [ ] **Step 5: コミットする**
+- [x] **Step 5: コミットする**
 
 ```bash
 git add include/robot_simulator_state_estimation/kinematics.hpp \
@@ -201,7 +201,7 @@ git commit -m "[add] Add Kinematics interface and UnicycleKinematics."
   - `class Integrator`（抽象）— `virtual State step(const State& state, const Control& control, double dt) const = 0`、`virtual Eigen::Matrix3d jacobian(const State& state, const Control& control, double dt) const = 0`、`virtual ~Integrator() = default`
   - `class EulerIntegrator final : public Integrator` — `explicit EulerIntegrator(std::unique_ptr<Kinematics> kinematics)`（所有権は move）
 
-- [ ] **Step 1: 失敗するテストを書く**
+- [x] **Step 1: 失敗するテストを書く**
 
 `test/test_integrator.cpp` を新規作成し、`test/CMakeLists.txt` に `test_integrator` の 3 セットを、`test/.gitignore` に `!/test_integrator.cpp` を、`include/robot_simulator_state_estimation/.gitignore` に `!/integrator.hpp` を追記する。`AGENTS.md` にも追記する。最低限次のテストを置く:
 
@@ -231,21 +231,21 @@ TEST(EulerIntegratorTest, JacobianIsIdentityPlusJtimesDt) {
 }
 ```
 
-- [ ] **Step 2: ビルドして RED を確認する**
+- [x] **Step 2: ビルドして RED を確認する**
 
 Run: `cmake --build --preset debug --parallel --target test_integrator && ctest --preset debug -R test_integrator`
 Expected: コンパイルエラー（`integrator.hpp` / `EulerIntegrator` 未定義）— valid な RED
 
-- [ ] **Step 3: `integrator.hpp` に実装する**
+- [x] **Step 3: `integrator.hpp` に実装する**
 
 `#include <Eigen/Dense>`・`<memory>`・`kinematics.hpp`・`type.hpp`。`Integrator` 抽象基底を置く。`EulerIntegrator` は `std::unique_ptr<Kinematics> kinematics_` を所有し、`step` は `s + kinematics_->derivative(s, u) * dt`、`jacobian` は `Eigen::Matrix3d::Identity() + kinematics_->jacobian(s, u) * dt` を返す。doc comment に「Euler は任意の Kinematics で動作する汎用 Integrator。ヤコビアンは F = I + (∂f/∂x)·dt」と書く。
 
-- [ ] **Step 4: ビルドして GREEN を確認する**
+- [x] **Step 4: ビルドして GREEN を確認する**
 
 Run: `cmake --build --preset debug --parallel --target test_integrator && ctest --preset debug -R test_integrator`
 Expected: PASS
 
-- [ ] **Step 5: コミットする**
+- [x] **Step 5: コミットする**
 
 ```bash
 git add include/robot_simulator_state_estimation/integrator.hpp \
@@ -264,7 +264,7 @@ git commit -m "[add] Add Integrator interface and EulerIntegrator."
 - Consumes: `Integrator`（Task 2）、`State` / `Control`（`type.hpp`）
 - Produces: `class ExactIntegrator final : public Integrator` — デフォルトコンストラクタ（Kinematics 不要）
 
-- [ ] **Step 1: 失敗するテストを書く**
+- [x] **Step 1: 失敗するテストを書く**
 
 `test/test_integrator.cpp` に次を追加する（Exact の弧公式・sinc・ω→0 極限を固定する）。
 
@@ -313,21 +313,21 @@ TEST(ExactIntegratorTest, TinyOmegaStaysFiniteAndMatchesStraight) {
 }
 ```
 
-- [ ] **Step 2: ビルドして RED を確認する**
+- [x] **Step 2: ビルドして RED を確認する**
 
 Run: `cmake --build --preset debug --parallel --target test_integrator && ctest --preset debug -R test_integrator`
 Expected: コンパイルエラー（`ExactIntegrator` 未定義）— valid な RED
 
-- [ ] **Step 3: `integrator.hpp` に `ExactIntegrator` を実装する**
+- [x] **Step 3: `integrator.hpp` に `ExactIntegrator` を実装する**
 
 デフォルトコンストラクタの `final` クラス。内部ヘルパで s = sinc(ωdt/2) を計算する: z = ωdt/2 とし、|z| が十分小さい（例 `|z| < 1e-8`）ときは Taylor `s ≈ 1 − z²/6 + z⁴/120`、それ以外は `s = sin(z)/z`。`step` は Global Constraints の弧公式（x₁, y₁, θ₁）、`jacobian` は同じく F を返す（θ+ωdt/2 と s を使う）。**θ は wrap しない**（doc comment に明記）。Kinematics は使わない（ユニサイクル専用）と doc comment に書く。
 
-- [ ] **Step 4: ビルドして GREEN を確認する**
+- [x] **Step 4: ビルドして GREEN を確認する**
 
 Run: `cmake --build --preset debug --parallel --target test_integrator && ctest --preset debug -R test_integrator`
 Expected: PASS
 
-- [ ] **Step 5: コミットする**
+- [x] **Step 5: コミットする**
 
 ```bash
 git add include/robot_simulator_state_estimation/integrator.hpp test/test_integrator.cpp
@@ -346,7 +346,7 @@ git commit -m "[add] Add ExactIntegrator with the closed-form unicycle arc."
 - Consumes: `Integrator`（Task 2）、`Kinematics`（Task 1）、`State` / `Control`（`type.hpp`）
 - Produces: `class RK4Integrator final : public Integrator` — `explicit RK4Integrator(std::unique_ptr<Kinematics> kinematics)`（所有権は move）
 
-- [ ] **Step 1: 失敗するテストを書く**
+- [x] **Step 1: 失敗するテストを書く**
 
 `test/test_integrator.cpp` に次を追加する。RK4 のヤコビアンは「解析的ヤコビアンを `step` の数値（中心差分）ヤコビアンと照合する」ことで検証する（数値微分はテストの検証専用）。
 
@@ -393,21 +393,21 @@ TEST(RK4IntegratorTest, JacobianMatchesFiniteDifference) {
 }
 ```
 
-- [ ] **Step 2: ビルドして RED を確認する**
+- [x] **Step 2: ビルドして RED を確認する**
 
 Run: `cmake --build --preset debug --parallel --target test_integrator && ctest --preset debug -R test_integrator`
 Expected: コンパイルエラー（`RK4Integrator` 未定義）— valid な RED
 
-- [ ] **Step 3: `integrator.hpp` に `RK4Integrator` を実装する**
+- [x] **Step 3: `integrator.hpp` に `RK4Integrator` を実装する**
 
 `std::unique_ptr<Kinematics> kinematics_` を所有。`step` は標準 4 ステージ RK4（k1=f(x), k2=f(x+dt/2·k1), k3=f(x+dt/2·k2), k4=f(x+dt·k3), x₁=x+dt/6·(k1+2k2+2k3+k4)）を返す。`jacobian` はチェーンルール合成: A_i = ∂f/∂x をステージ点で評価し、J1=A1、J2=A2·(I+dt/2·J1)、J3=A3·(I+dt/2·J2)、J4=A4·(I+dt·J3)、∂x₁/∂x = I + dt/6·(J1+2J2+2J3+J4) を返す。**θ は wrap しない**（doc comment に明記）。
 
-- [ ] **Step 4: ビルドして GREEN を確認する**
+- [x] **Step 4: ビルドして GREEN を確認する**
 
 Run: `cmake --build --preset debug --parallel --target test_integrator && ctest --preset debug -R test_integrator`
 Expected: PASS
 
-- [ ] **Step 5: コミットする**
+- [x] **Step 5: コミットする**
 
 ```bash
 git add include/robot_simulator_state_estimation/integrator.hpp test/test_integrator.cpp
@@ -432,7 +432,7 @@ git commit -m "[add] Add RK4Integrator with an analytic chain-rule Jacobian."
 - `motion_model_` メンバと `motion_model.hpp` の include を削除。`integrator.hpp` と `angle.hpp` を include。
 - **Simulator は move-only になる**（unique_ptr メンバ）。コピー箇所がないことを確認する（`NoisySimulator` は値メンバとして直接初期化、テストは直接構築 — コピー nowhere）。
 
-- [ ] **Step 1: 失敗するテストを書く（既存テストの更新）**
+- [x] **Step 1: 失敗するテストを書く（既存テストの更新）**
 
 `test/test_simulator.cpp` の `SetStateChangesTrajectory` を、`MotionModel` 参照から `ExactIntegrator` 参照へ差し替える:
 
@@ -453,21 +453,21 @@ TEST(SimulatorTest, SetStateChangesTrajectory) {
 
 include を `motion_model.hpp` → `integrator.hpp` に差し替える。他のテスト（`ThetaWrapsIntoMinusPiPiRange` / `FullTurnReturnsThetaToOriginalValue` など）は変更しない（wrap 不変式の担保としてそのままパスする必要がある）。
 
-- [ ] **Step 2: ビルドして RED を確認する**
+- [x] **Step 2: ビルドして RED を確認する**
 
 Run: `cmake --build --preset debug --parallel --target test_simulator && ctest --preset debug -R test_simulator`
 Expected: コンパイルエラー（`angle.hpp` 未作成・`Simulator` がまだ `MotionModel` 使用）— valid な RED
 
-- [ ] **Step 3: `angle.hpp` を新規作成し、`simulator.hpp` を配線し直す**
+- [x] **Step 3: `angle.hpp` を新規作成し、`simulator.hpp` を配線し直す**
 
 `angle.hpp`: `motion_model.hpp` から `detail::normalize_angle` をそのまま移設する（`#include <cmath>`・namespace `detail`・doc comment 付き）。`simulator.hpp`: 上記挙動仕様どおり修正する。
 
-- [ ] **Step 4: ビルドして GREEN を確認する**
+- [x] **Step 4: ビルドして GREEN を確認する**
 
 Run: `cmake --build --preset debug --parallel --target test_simulator && ctest --preset debug -R test_simulator`
 Expected: PASS（全テスト。wrap テスト含む）
 
-- [ ] **Step 5: コミットする**
+- [x] **Step 5: コミットする**
 
 ```bash
 git add include/robot_simulator_state_estimation/angle.hpp \
@@ -493,7 +493,7 @@ git commit -m "[update] Drive the Simulator with a selectable Integrator (defaul
 - `motion_model_` メンバと手書き F の計算を削除。`motion_model.hpp` の include を `integrator.hpp` と `angle.hpp` に差し替え。
 - **EKF は move-only になる**（unique_ptr メンバ）。`create_state_estimator` は既に `unique_ptr<StateEstimator>` を返すためコピーなし。
 
-- [ ] **Step 1: 失敗するテストを書く（既存テストの更新）**
+- [x] **Step 1: 失敗するテストを書く（既存テストの更新）**
 
 `test/test_ekf.cpp` の `PredictMatchesMotionModel` を `EulerIntegrator` 比較へ書き換え、`TracksConsistentTruth` の真値生成を `EulerIntegrator` へ差し替える:
 
@@ -517,21 +517,21 @@ TEST(ExtendedKalmanFilterTest, PredictMatchesEulerIntegrator) {
 
 `TracksConsistentTruth` は `rsse::MotionModel motion; ... motion.predict(...)` を `rsse::EulerIntegrator euler(std::make_unique<rsse::UnicycleKinematics>()); ... euler.step(...)` に差し替える（ω=0 なので数値は不変）。include を `motion_model.hpp` → `integrator.hpp` に差し替え。`CovariancePropagation` は変更しない（F 式は同一・ω=0）。
 
-- [ ] **Step 2: ビルドして RED を確認する**
+- [x] **Step 2: ビルドして RED を確認する**
 
 Run: `cmake --build --preset debug --parallel --target test_ekf && ctest --preset debug -R test_ekf`
 Expected: コンパイルエラー（`ExtendedKalmanFilter` がまだ `MotionModel` 使用・新テストの `EulerIntegrator` 注入不可）— valid な RED
 
-- [ ] **Step 3: `extended_kalman_filter.hpp` を配線し直す**
+- [x] **Step 3: `extended_kalman_filter.hpp` を配線し直す**
 
 上記挙動仕様どおり修正する。doc comment の「nonlinear MotionModel」記述を「the EKF's Integrator (default Euler)」に更新し、F が Integrator のヤコビアン由来である旨を書く。
 
-- [ ] **Step 4: ビルドして GREEN を確認する**
+- [x] **Step 4: ビルドして GREEN を確認する**
 
 Run: `cmake --build --preset debug --parallel --target test_ekf && ctest --preset debug -R test_ekf`
 Expected: PASS（全テスト）
 
-- [ ] **Step 5: コミットする**
+- [x] **Step 5: コミットする**
 
 ```bash
 git add include/robot_simulator_state_estimation/extended_kalman_filter.hpp test/test_ekf.cpp
@@ -556,16 +556,16 @@ git commit -m "[update] Drive the EKF with a selectable Integrator and its Jacob
 - `test_kf.cpp` の `DivergesFromNonlinearButStaysFinite`: 真値生成を `rsse::MotionModel motion; ... motion.predict(...)` から `rsse::ExactIntegrator exact; ... exact.step(...)` へ差し替え（設計決定 6）。include を `motion_model.hpp` → `integrator.hpp` に。緩い不等式（`captured` / `final_gap > gap_when_theta_large` / `final_gap > 1.0` / 共分散有限）はそのまま維持し、パスすることを確認する。
 - `motion_model.hpp` を削除し、`include/robot_simulator_state_estimation/.gitignore` から `!/motion_model.hpp` を削除する。
 
-- [ ] **Step 1: 失敗するテストを書く（既存テストの更新）**
+- [x] **Step 1: 失敗するテストを書く（既存テストの更新）**
 
 `test/test_kf.cpp` の `DivergesFromNonlinearButStaysFinite` を上記どおり書き換える。この時点では `motion_model.hpp` はまだ存在するが、テストは新 API を参照する。
 
-- [ ] **Step 2: ビルドして RED を確認する**
+- [x] **Step 2: ビルドして RED を確認する**
 
 Run: `cmake --build --preset debug --parallel --target test_kf && ctest --preset debug -R test_kf`
 Expected: `ExactIntegrator` は既定義のため RED にはならない場合がある。このタスクは「参照の差し替え＋旧ファイル削除」なので、RED の代わりに **Step 3 完了後に全テストがパスすること**を GREEN の基準とする（`motion_model.hpp` 削除後に未更新の参照があればコンパイルエラーで検出される）。
 
-- [ ] **Step 3: include を差し替え、`motion_model.hpp` を削除する**
+- [x] **Step 3: include を差し替え、`motion_model.hpp` を削除する**
 
 `linear_kalman_filter.hpp` / `noisy_simulator.hpp` の include を差し替え、`motion_model.hpp` を削除し、`.gitignore` の該当行を削除する。`motion_model` / `MotionModel` への残参照がないことを grep で確認する:
 
@@ -575,12 +575,12 @@ grep -rn "motion_model\|MotionModel" include/ library/ source/ test/ || echo "no
 
 Expected: `no references`（またはテストファイルのコメントのみ）。
 
-- [ ] **Step 4: フルビルドして GREEN を確認する**
+- [x] **Step 4: フルビルドして GREEN を確認する**
 
 Run: `cmake --preset debug && cmake --build --preset debug --parallel && ctest --preset debug`
 Expected: 全テスト PASS（警告なし）
 
-- [ ] **Step 5: コミットする**
+- [x] **Step 5: コミットする**
 
 ```bash
 git add include/robot_simulator_state_estimation/linear_kalman_filter.hpp \
