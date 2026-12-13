@@ -32,6 +32,24 @@ TEST(ExtendedKalmanFilterTest, PredictMatchesEulerIntegrator) {
     }
 }
 
+// The EKF uses the Integrator injected via the constructor (here an
+// ExactIntegrator instead of the default Euler): with omega != 0 the exact
+// arc differs from the Euler approximation, so this guards the injection path.
+TEST(ExtendedKalmanFilterTest, PredictMatchesInjectedExactIntegrator) {
+    const rsse::State x0{0.0, 0.0, 0.0};
+    rsse::ExtendedKalmanFilter ekf(x0, Eigen::Matrix3d::Identity(),
+                                   Eigen::Matrix3d::Zero(), Eigen::Matrix2d::Zero(),
+                                   std::make_unique<rsse::ExactIntegrator>());
+    rsse::ExactIntegrator exact;
+    const rsse::Control u{1.0, 0.5};  // omega != 0 distinguishes exact from Euler
+    rsse::State expected = x0;
+    for (int k = 0; k < 50; ++k) {
+        ekf.predict(u, 0.01);
+        expected = exact.step(expected, u, 0.01);
+        EXPECT_TRUE(ekf.state().isApprox(expected, kTol));
+    }
+}
+
 // Covariance propagates as P = F P F^T + Q with F the Jacobian at the estimate.
 TEST(ExtendedKalmanFilterTest, CovariancePropagation) {
     const rsse::State x0{0.0, 0.0, 0.5};
@@ -65,6 +83,29 @@ TEST(ExtendedKalmanFilterTest, CovariancePropagation) {
 
     ekf.predict(u, dt);
     EXPECT_TRUE(ekf.covariance().isApprox(expected, 1e-12));
+}
+
+// Ordering guard: F must be evaluated at the PRE-prediction estimate. With
+// omega != 0 the step changes theta, so an F evaluated after the step (at
+// theta + omega*dt) would differ well beyond kTol. CovariancePropagation
+// uses omega = 0 and cannot detect such a swap.
+TEST(ExtendedKalmanFilterTest, CovarianceUsesPrePredictionJacobian) {
+    const rsse::State x0{0.0, 0.0, 0.3};
+    const Eigen::Matrix3d P0 = Eigen::Matrix3d::Identity();
+    rsse::ExtendedKalmanFilter ekf(x0, P0, Eigen::Matrix3d::Zero(),
+                                   Eigen::Matrix2d::Zero());
+    const double dt = 0.1;
+    const rsse::Control u{1.0, 0.5};  // v = 1; omega != 0 so theta moves during the step
+
+    // F = I + J*dt at the PRE-step estimate (theta = 0.3):
+    // F = [1, 0, -v sin(theta) dt; 0, 1, v cos(theta) dt; 0, 0, 1]
+    Eigen::Matrix3d F = Eigen::Matrix3d::Identity();
+    F(0, 2) = -std::sin(0.3) * dt;
+    F(1, 2) = std::cos(0.3) * dt;
+
+    ekf.predict(u, dt);
+    // Q = 0, so P = F P0 F^T exactly.
+    EXPECT_TRUE(ekf.covariance().isApprox(F * P0 * F.transpose(), kTol));
 }
 
 // Update with an exact observation and R = 0 leaves the state unchanged and

@@ -156,3 +156,20 @@ TEST(SimulatorTest, StepFollowsDefaultExactIntegrator) {
     rsse::ExactIntegrator integrator;
     EXPECT_TRUE(simulator.state().isApprox(integrator.step(initial, control, cfg.dt), 1e-12));
 }
+
+// The Simulator uses the Integrator injected via the constructor (here an
+// EulerIntegrator instead of the default exact): with omega != 0 the Euler
+// approximation differs from the exact arc, so this guards the injection path.
+TEST(SimulatorTest, StepFollowsInjectedEulerIntegrator) {
+    rsse::SimulationConfig cfg;  // dt=0.01
+    const rsse::State initial{0.0, 0.0, 0.5};  // theta stays in [-pi, pi] after the step
+    const rsse::Control control{1.0, 0.5};
+    rsse::Simulator simulator(cfg, initial,
+                              std::make_unique<rsse::EulerIntegrator>(
+                                  std::make_unique<rsse::UnicycleKinematics>()));
+
+    simulator.step(control);
+
+    rsse::EulerIntegrator integrator(std::make_unique<rsse::UnicycleKinematics>());
+    EXPECT_TRUE(simulator.state().isApprox(integrator.step(initial, control, cfg.dt), kTol));
+}
