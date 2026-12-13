@@ -1,7 +1,7 @@
 #include "robot_simulator_state_estimation/config.hpp"
 #include "robot_simulator_state_estimation/extended_kalman_filter.hpp"
+#include "robot_simulator_state_estimation/integrator.hpp"
 #include "robot_simulator_state_estimation/linear_kalman_filter.hpp"
-#include "robot_simulator_state_estimation/motion_model.hpp"
 #include "robot_simulator_state_estimation/noise_model.hpp"
 #include "robot_simulator_state_estimation/state_estimator_factory.hpp"
 #include "robot_simulator_state_estimation/type.hpp"
@@ -97,7 +97,7 @@ TEST(LinearKalmanFilterTest, ThetaStaysWrapped) {
 // The fixed linear model diverges from the true nonlinear motion as theta
 // grows, yet the covariance stays finite.
 TEST(LinearKalmanFilterTest, DivergesFromNonlinearButStaysFinite) {
-    rsse::MotionModel motion;
+    rsse::ExactIntegrator exact;
     const rsse::Control u{1.0, 0.2};  // turning: theta reaches ~2 rad in 10 s
     rsse::State truth = rsse::State::Zero();
     rsse::LinearKalmanFilter kf(rsse::State::Zero(), Eigen::Matrix3d::Identity(),
@@ -107,7 +107,7 @@ TEST(LinearKalmanFilterTest, DivergesFromNonlinearButStaysFinite) {
     bool captured = false;
     for (int k = 1; k <= 1000; ++k) {
         kf.predict(u, dt);
-        truth = motion.predict(truth, u, dt);
+        truth = exact.step(truth, u, dt);
         if (!captured && truth[2] > 0.5) {
             gap_when_theta_large = (kf.state() - truth).norm();
             captured = true;

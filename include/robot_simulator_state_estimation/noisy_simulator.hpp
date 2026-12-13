@@ -4,7 +4,7 @@
 #include <memory>
 #include <random>
 
-#include "robot_simulator_state_estimation/motion_model.hpp"
+#include "robot_simulator_state_estimation/angle.hpp"
 #include "robot_simulator_state_estimation/process_noise.hpp"
 #include "robot_simulator_state_estimation/simulator.hpp"
 #include "robot_simulator_state_estimation/type.hpp"
