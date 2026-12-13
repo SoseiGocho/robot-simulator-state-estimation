@@ -3,7 +3,7 @@
 
 #include <Eigen/Dense>
 
-#include "robot_simulator_state_estimation/motion_model.hpp"
+#include "robot_simulator_state_estimation/angle.hpp"
 #include "robot_simulator_state_estimation/state_estimator.hpp"
 #include "robot_simulator_state_estimation/type.hpp"
 

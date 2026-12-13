@@ -1,0 +1,54 @@
+#ifndef ROBOT_SIMULATOR_STATE_ESTIMATION_KINEMATICS_HPP
+#define ROBOT_SIMULATOR_STATE_ESTIMATION_KINEMATICS_HPP
+
+#include <Eigen/Dense>
+#include <cmath>
+
+#include "robot_simulator_state_estimation/type.hpp"
+
+namespace robot_simulator_state_estimation {
+
+// Kinematics is the single source of truth for the continuous-time ODE
+// of the robot: dx/dt = f(x, u). `derivative` evaluates f(x, u); `jacobian`
+// returns the analytic Jacobian df/dx. Integrators discretize these for
+// numerical integration.
+class Kinematics {
+public:
+    virtual ~Kinematics() = default;
+
+    // Continuous-time dynamics f(x, u) evaluated at state x under control u.
+    virtual State derivative(const State& state, const Control& control) const = 0;
+
+    // Analytic Jacobian df/dx at state x under control u.
+    virtual Eigen::Matrix3d jacobian(const State& state, const Control& control) const = 0;
+};
+
+// Unicycle kinematics with control u = (v, omega):
+//   dx/dt = v cos(theta)
+//   dy/dt = v sin(theta)
+//   dtheta/dt = omega
+class UnicycleKinematics final : public Kinematics {
+public:
+    State derivative(const State& state, const Control& control) const override {
+        const double v = control[0];
+        const double w = control[1];
+        const double theta = state[2];
+        return State{v * std::cos(theta), v * std::sin(theta), w};
+    }
+
+    // Only the third column is nonzero:
+    //   J(0, 2) = -v sin(theta)
+    //   J(1, 2) =  v cos(theta)
+    Eigen::Matrix3d jacobian(const State& state, const Control& control) const override {
+        const double v = control[0];
+        const double theta = state[2];
+        Eigen::Matrix3d j = Eigen::Matrix3d::Zero();
+        j(0, 2) = -v * std::sin(theta);
+        j(1, 2) = v * std::cos(theta);
+        return j;
+    }
+};
+
+}
+
+#endif

@@ -1,5 +1,5 @@
 #include "robot_simulator_state_estimation/extended_kalman_filter.hpp"
-#include "robot_simulator_state_estimation/motion_model.hpp"
+#include "robot_simulator_state_estimation/integrator.hpp"
 #include "robot_simulator_state_estimation/type.hpp"
 
 #include <cmath>
@@ -16,18 +16,37 @@ constexpr double kTwoPi = 6.28318530717958647693;
 
 }  // namespace
 
-// Predict-only (no update): the state follows MotionModel exactly when Q = 0.
-TEST(ExtendedKalmanFilterTest, PredictMatchesMotionModel) {
+// Predict-only (no update): the state follows the EKF's integrator (default
+// Euler) exactly when Q = 0.
+TEST(ExtendedKalmanFilterTest, PredictMatchesEulerIntegrator) {
     const rsse::State x0{0.0, 0.0, 0.0};
     rsse::ExtendedKalmanFilter ekf(x0, Eigen::Matrix3d::Identity(),
                                    Eigen::Matrix3d::Zero(), Eigen::Matrix2d::Zero());
-    rsse::MotionModel motion;
+    rsse::EulerIntegrator euler(std::make_unique<rsse::UnicycleKinematics>());
     const rsse::Control u{1.0, 0.2};
     rsse::State expected = x0;
     for (int k = 0; k < 50; ++k) {
         ekf.predict(u, 0.01);
-        expected = motion.predict(expected, u, 0.01);
+        expected = euler.step(expected, u, 0.01);
         EXPECT_TRUE(ekf.state().isApprox(expected, 1e-12));
+    }
+}
+
+// The EKF uses the Integrator injected via the constructor (here an
+// ExactIntegrator instead of the default Euler): with omega != 0 the exact
+// arc differs from the Euler approximation, so this guards the injection path.
+TEST(ExtendedKalmanFilterTest, PredictMatchesInjectedExactIntegrator) {
+    const rsse::State x0{0.0, 0.0, 0.0};
+    rsse::ExtendedKalmanFilter ekf(x0, Eigen::Matrix3d::Identity(),
+                                   Eigen::Matrix3d::Zero(), Eigen::Matrix2d::Zero(),
+                                   std::make_unique<rsse::ExactIntegrator>());
+    rsse::ExactIntegrator exact;
+    const rsse::Control u{1.0, 0.5};  // omega != 0 distinguishes exact from Euler
+    rsse::State expected = x0;
+    for (int k = 0; k < 50; ++k) {
+        ekf.predict(u, 0.01);
+        expected = exact.step(expected, u, 0.01);
+        EXPECT_TRUE(ekf.state().isApprox(expected, kTol));
     }
 }
 
@@ -64,6 +83,29 @@ TEST(ExtendedKalmanFilterTest, CovariancePropagation) {
 
     ekf.predict(u, dt);
     EXPECT_TRUE(ekf.covariance().isApprox(expected, 1e-12));
+}
+
+// Ordering guard: F must be evaluated at the PRE-prediction estimate. With
+// omega != 0 the step changes theta, so an F evaluated after the step (at
+// theta + omega*dt) would differ well beyond kTol. CovariancePropagation
+// uses omega = 0 and cannot detect such a swap.
+TEST(ExtendedKalmanFilterTest, CovarianceUsesPrePredictionJacobian) {
+    const rsse::State x0{0.0, 0.0, 0.3};
+    const Eigen::Matrix3d P0 = Eigen::Matrix3d::Identity();
+    rsse::ExtendedKalmanFilter ekf(x0, P0, Eigen::Matrix3d::Zero(),
+                                   Eigen::Matrix2d::Zero());
+    const double dt = 0.1;
+    const rsse::Control u{1.0, 0.5};  // v = 1; omega != 0 so theta moves during the step
+
+    // F = I + J*dt at the PRE-step estimate (theta = 0.3):
+    // F = [1, 0, -v sin(theta) dt; 0, 1, v cos(theta) dt; 0, 0, 1]
+    Eigen::Matrix3d F = Eigen::Matrix3d::Identity();
+    F(0, 2) = -std::sin(0.3) * dt;
+    F(1, 2) = std::cos(0.3) * dt;
+
+    ekf.predict(u, dt);
+    // Q = 0, so P = F P0 F^T exactly.
+    EXPECT_TRUE(ekf.covariance().isApprox(F * P0 * F.transpose(), kTol));
 }
 
 // Update with an exact observation and R = 0 leaves the state unchanged and
@@ -137,7 +179,7 @@ TEST(ExtendedKalmanFilterTest, ThetaWrappedAfterUpdate) {
 // A consistent model with exact observations tracks the truth (straight line
 // v=1, w=0: truth x grows linearly, estimate converges).
 TEST(ExtendedKalmanFilterTest, TracksConsistentTruth) {
-    rsse::MotionModel motion;
+    rsse::EulerIntegrator euler(std::make_unique<rsse::UnicycleKinematics>());
     const rsse::Control u{1.0, 0.0};  // straight line
     rsse::State truth = rsse::State{0.0, 0.0, 0.0};
 
@@ -148,7 +190,7 @@ TEST(ExtendedKalmanFilterTest, TracksConsistentTruth) {
     const double dt = 0.01;
     for (int k = 0; k < 500; ++k) {
         ekf.predict(u, dt);
-        truth = motion.predict(truth, u, dt);
+        truth = euler.step(truth, u, dt);
         const rsse::Observation z{truth[0], truth[1]};  // exact position
         ekf.update(z);
     }

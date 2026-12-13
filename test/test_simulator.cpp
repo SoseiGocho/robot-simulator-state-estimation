@@ -1,4 +1,4 @@
-#include "robot_simulator_state_estimation/motion_model.hpp"
+#include "robot_simulator_state_estimation/integrator.hpp"
 #include "robot_simulator_state_estimation/simulator.hpp"
 #include "robot_simulator_state_estimation/type.hpp"
 
@@ -137,9 +137,39 @@ TEST(SimulatorTest, SetStateChangesTrajectory) {
     const rsse::State target{5.0, -3.0, 1.0};
     sim.set_state(target);
     EXPECT_TRUE(sim.state().isApprox(target, 1e-12));
-    // After one step the state follows the MotionModel transition from target.
+    // After one step the state follows the Simulator's integrator (default exact).
     sim.step(rsse::Control{1.0, 0.0});
-    rsse::MotionModel motion;
-    EXPECT_TRUE(sim.state().isApprox(motion.predict(target, rsse::Control{1.0, 0.0}, cfg.dt),
-                                    1e-12));
+    rsse::ExactIntegrator integrator;
+    EXPECT_TRUE(sim.state().isApprox(integrator.step(target, rsse::Control{1.0, 0.0}, cfg.dt), 1e-12));
+}
+
+// The default Simulator integrates with ExactIntegrator: a turning control
+// (omega != 0) distinguishes the exact arc from the Euler approximation.
+TEST(SimulatorTest, StepFollowsDefaultExactIntegrator) {
+    rsse::SimulationConfig cfg;  // dt=0.01
+    const rsse::State initial{0.0, 0.0, 0.5};  // theta stays in [-pi, pi] after the step
+    const rsse::Control control{1.0, 0.5};
+    rsse::Simulator simulator(cfg, initial);
+
+    simulator.step(control);
+
+    rsse::ExactIntegrator integrator;
+    EXPECT_TRUE(simulator.state().isApprox(integrator.step(initial, control, cfg.dt), 1e-12));
+}
+
+// The Simulator uses the Integrator injected via the constructor (here an
+// EulerIntegrator instead of the default exact): with omega != 0 the Euler
+// approximation differs from the exact arc, so this guards the injection path.
+TEST(SimulatorTest, StepFollowsInjectedEulerIntegrator) {
+    rsse::SimulationConfig cfg;  // dt=0.01
+    const rsse::State initial{0.0, 0.0, 0.5};  // theta stays in [-pi, pi] after the step
+    const rsse::Control control{1.0, 0.5};
+    rsse::Simulator simulator(cfg, initial,
+                              std::make_unique<rsse::EulerIntegrator>(
+                                  std::make_unique<rsse::UnicycleKinematics>()));
+
+    simulator.step(control);
+
+    rsse::EulerIntegrator integrator(std::make_unique<rsse::UnicycleKinematics>());
+    EXPECT_TRUE(simulator.state().isApprox(integrator.step(initial, control, cfg.dt), kTol));
 }

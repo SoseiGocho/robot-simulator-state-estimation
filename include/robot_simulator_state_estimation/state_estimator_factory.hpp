@@ -3,10 +3,12 @@
 
 #include <memory>
 #include <stdexcept>
+#include <string>
 
 #include "robot_simulator_state_estimation/config.hpp"
 #include "robot_simulator_state_estimation/extended_kalman_filter.hpp"
 #include "robot_simulator_state_estimation/linear_kalman_filter.hpp"
+#include "robot_simulator_state_estimation/noise_model.hpp"
 #include "robot_simulator_state_estimation/state_estimator.hpp"
 
 namespace robot_simulator_state_estimation {
@@ -43,6 +45,32 @@ inline std::unique_ptr<StateEstimator> create_state_estimator(
     }
     throw std::invalid_argument("create_state_estimator: unknown estimator type '" +
                                 config.type + "'");
+}
+
+// Derive the observation-noise covariance R for the state estimator. When
+// both r_x and r_y are set, R = diag(r_x^2, r_y^2) (off-diagonal zero).
+// Otherwise R falls back to the GPS noise model's covariance, or to zero when
+// no GPS noise model is available. When only one of r_x / r_y is set, the
+// GPS fallback is used and `warning` is filled with a message (the caller
+// owns the "Warning: " prefix and any newline); in every other case `warning`
+// is cleared.
+inline Eigen::Matrix2d derive_observation_covariance(const EstimatorConfig& est,
+                                                     const NoiseModel* gps_noise,
+                                                     std::string& warning) {
+    if (est.r_x.has_value() != est.r_y.has_value()) {
+        warning = "only one of estimator.r_x / estimator.r_y is set; "
+                  "R is derived from the GPS noise covariance instead.";
+    } else {
+        warning.clear();
+    }
+
+    if (est.r_x.has_value() && est.r_y.has_value()) {
+        Eigen::Matrix2d R = Eigen::Matrix2d::Zero();
+        R(0, 0) = *est.r_x * *est.r_x;
+        R(1, 1) = *est.r_y * *est.r_y;
+        return R;
+    }
+    return gps_noise ? gps_noise->covariance() : Eigen::Matrix2d::Zero();
 }
 
 }  // namespace robot_simulator_state_estimation

@@ -36,13 +36,15 @@ Release は `debug` を `release` に読み替える。
 - `include/` — パブリックヘッダ（ライブラリ・実行ファイル双方が依存）。
 - `library/` — `robot_simulator_state_estimation_lib`（静的/共有ライブラリ）。コア実装を置く。
 - `source/` — CLI実行ファイル `robot_simulator_state_estimation`（`main.cpp`）。
-- `test/` — テスト（現状 `test_eigen_smoke`、`test_csv_writer`、`test_config`、`test_simulator`、`test_gps_sensor`、`test_noise_model`、`test_observation_schedule`、`test_process_noise`、`test_noisy_simulator`、`test_ekf`、`test_kf`）。
+- `test/` — テスト（現状 `test_eigen_smoke`、`test_csv_writer`、`test_config`、`test_simulator`、`test_gps_sensor`、`test_noise_model`、`test_observation_schedule`、`test_process_noise`、`test_noisy_simulator`、`test_ekf`、`test_kf`、`test_kinematics`、`test_integrator`、`test_experiment_runner`）。
 - `script/` — 補助スクリプト（matplotlib。環境管理は`uv`）。`plot_trajectory.py`（軌跡プロット）、`run_experiment.py`（実験タスクランナー）。
 - `third_party/` — Eigen3、nlohmann/json、GoogleTest（いずれも submodule）。コア以外の実装は置かない。
 - `.github/` — CIワークフロー（`workflows/ci.yml`）。
-- `document/` — 実装計画（`plan/`）。機能に着手する前に書く計画文書を置く。
+- `document/` — 実装計画（`plan/`）とアーキテクチャ決定記録（`architecture_decision_record/`）。
 
 実装計画の運用: 計画は `document/plan/YYYY-MM-DD-<feature>.md` に作成する。`writing-plans` / `executing-plans` スキルを使う場合も、配置はスキルの既定（`docs/superpowers/plans/`）ではなく本規約に従う。テンプレートは `document/plan/TEMPLATE.md`。各タスクは TDD・preset・ホワイトリスト `.gitignore` の既存規約に従い、恒久知識（ビルド・制約）は計画に写さない。
+
+ADR の運用: 機能横断・既存の決定を覆すアーキテクチャ上の決定は、アーキテクチャ決定記録（ADR）として `document/architecture_decision_record/YYYY-MM-DD-<topic>.md` に作成する。テンプレートは `document/architecture_decision_record/TEMPLATE.md`。各 ADR はタイトルに決定日を含め、Status（Proposed / Accepted / Deprecated / Superseded）・Context・Decision・Consequences の節を持つ。既存の決定・ADR を置き換える場合は Status 欄に置き換え元を記す。ADR を実装する計画は、その `Spec:` 欄から ADR を参照する。ADR は「なぜ」（決定と根拠）を、実装計画は「どう」（TDD タスク分割）を記録する。
 
 ## 追加が期待される今後の方針（未実装・未検証）
 WebUI・DNN・SQLite は計画段階。実装が始まるまで本ファイルには書かない。
