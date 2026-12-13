@@ -5,6 +5,7 @@
 
 !/config.hpp
 !/csv_writer.hpp
+!/experiment_runner.hpp
 !/extended_kalman_filter.hpp
 !/gps_sensor.hpp
 !/linear_kalman_filter.hpp

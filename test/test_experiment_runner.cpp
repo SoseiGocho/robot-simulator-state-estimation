@@ -1,0 +1,167 @@
+#include "robot_simulator_state_estimation/config.hpp"
+#include "robot_simulator_state_estimation/experiment_runner.hpp"
+#include "robot_simulator_state_estimation/type.hpp"
+
+#include <cstddef>
+#include <string>
+
+#include <gtest/gtest.h>
+
+namespace rsse = robot_simulator_state_estimation;
+
+// Deterministic trajectory + GPS observations (no noise, estimator off).
+TEST(ExperimentRunnerTest, DeterministicTrajectoryAndObservations) {
+    rsse::ExperimentConfig config;
+    config.simulation.dt = 0.01;
+    config.simulation.duration = 0.5;
+    config.control = rsse::Control{1.0, 0.0};  // v=1, w=0, theta=0
+    config.initial_state = rsse::State::Zero();
+    config.process_noise.enabled = false;
+    config.sensors.gps.enabled = true;
+    config.sensors.gps.period = 0.1;
+    config.sensors.gps.noise.enabled = false;
+    config.estimator.enabled = false;
+    rsse::ExperimentRunner runner(config);
+    const rsse::ExperimentResult result = runner.run();
+    // 51 軌道点 (t=0..0.5)、x = t、y = theta = 0
+    ASSERT_EQ(result.trajectory.size(), 51u);
+    for (std::size_t k = 0; k < result.trajectory.size(); ++k) {
+        EXPECT_NEAR(result.trajectory[k].state[0], k * 0.01, 1e-9);
+        EXPECT_DOUBLE_EQ(result.trajectory[k].state[1], 0.0);
+        EXPECT_DOUBLE_EQ(result.trajectory[k].state[2], 0.0);
+    }
+    // GPS は t=0,0.1,...,0.5 の 6 観測、値は真位置
+    ASSERT_EQ(result.observations.size(), 6u);
+    for (std::size_t i = 0; i < result.observations.size(); ++i) {
+        EXPECT_NEAR(result.observations[i].time, i * 0.1, 1e-9);
+        EXPECT_NEAR(result.observations[i].observation[0], i * 0.1, 1e-9);
+        EXPECT_DOUBLE_EQ(result.observations[i].observation[1], 0.0);
+    }
+    EXPECT_TRUE(result.estimates.empty());
+    EXPECT_TRUE(result.warnings.empty());
+}
+
+// Reproducibility: same config + seed -> identical results (RNG owned by runner).
+TEST(ExperimentRunnerTest, ReproducibleWithSameSeed) {
+    rsse::ExperimentConfig config;
+    config.simulation.duration = 0.5;
+    config.process_noise.enabled = true;
+    config.sensors.gps.noise.enabled = true;
+    config.estimator.enabled = true;
+    rsse::ExperimentRunner r1(config);
+    rsse::ExperimentRunner r2(config);
+    const auto a = r1.run();
+    const auto b = r2.run();
+    ASSERT_EQ(a.trajectory.size(), b.trajectory.size());
+    for (std::size_t k = 0; k < a.trajectory.size(); ++k) {
+        EXPECT_TRUE(a.trajectory[k].state.isApprox(b.trajectory[k].state, 0.0));
+    }
+    ASSERT_EQ(a.observations.size(), b.observations.size());
+    ASSERT_EQ(a.estimates.size(), b.estimates.size());
+    // Observations and estimates must match element-wise as well.
+    for (std::size_t i = 0; i < a.observations.size(); ++i) {
+        EXPECT_DOUBLE_EQ(a.observations[i].time, b.observations[i].time);
+        EXPECT_TRUE(a.observations[i].observation.isApprox(b.observations[i].observation, 0.0));
+    }
+    for (std::size_t k = 0; k < a.estimates.size(); ++k) {
+        EXPECT_DOUBLE_EQ(a.estimates[k].time, b.estimates[k].time);
+        EXPECT_TRUE(a.estimates[k].estimate.isApprox(b.estimates[k].estimate, 0.0));
+    }
+}
+
+// Estimator tracks truth with a consistent model and exact observations.
+TEST(ExperimentRunnerTest, EstimatorTracksTruth) {
+    // GPS 有効・ノイズ無効、推定器有効（Q=0・R=0・P0 大きめ）。
+    rsse::ExperimentConfig config;
+    config.simulation.dt = 0.01;
+    config.simulation.duration = 1.0;
+    config.control = rsse::Control{1.0, 0.0};  // straight line: theta stays 0
+    config.initial_state = rsse::State::Zero();
+    config.process_noise.enabled = false;
+    config.sensors.gps.enabled = true;
+    config.sensors.gps.period = 0.1;
+    config.sensors.gps.noise.enabled = false;  // exact observations; R falls back to zero
+    config.estimator.enabled = true;
+    config.estimator.q_x = 0.0;
+    config.estimator.q_y = 0.0;
+    config.estimator.q_theta = 0.0;
+    config.estimator.p0_x = 10.0;
+    config.estimator.p0_y = 10.0;
+    config.estimator.p0_theta = 10.0;
+
+    rsse::ExperimentRunner runner(config);
+    const rsse::ExperimentResult result = runner.run();
+
+    // One estimate per step plus the initial one (duration / dt = 100).
+    ASSERT_EQ(result.estimates.size(), 101u);
+    ASSERT_EQ(result.trajectory.size(), 101u);
+    // The straight-line motion model is exact, observations are exact, and
+    // R = 0 makes every update snap the position onto the observation, so
+    // only floating-point error remains.
+    const rsse::State final_estimate = result.estimates.back().estimate;
+    const rsse::State final_truth = result.trajectory.back().state;
+    const double position_error = (final_estimate.head<2>() - final_truth.head<2>()).norm();
+    EXPECT_LT(position_error, 1e-6);
+    EXPECT_DOUBLE_EQ(final_estimate[2], final_truth[2]);
+}
+
+// GPS disabled + estimator on: runs without crash, no observations,
+// finite dead-reckoning estimates.
+TEST(ExperimentRunnerTest, GpsDisabledEstimatorOn) {
+    rsse::ExperimentConfig config;
+    config.simulation.dt = 0.01;
+    config.simulation.duration = 0.5;
+    config.control = rsse::Control{1.0, 0.2};
+    config.sensors.gps.enabled = false;
+    config.estimator.enabled = true;
+
+    rsse::ExperimentRunner runner(config);
+    const rsse::ExperimentResult result = runner.run();
+
+    EXPECT_TRUE(result.observations.empty());
+    ASSERT_EQ(result.estimates.size(), 51u);
+    for (const rsse::EstimateSample& sample : result.estimates) {
+        EXPECT_TRUE(sample.estimate.allFinite());
+    }
+    // No update ever arrives: the estimate starts at the initial state and
+    // dead-reckons under predict alone.
+    EXPECT_TRUE(result.estimates.front().estimate.isApprox(config.initial_state));
+}
+
+// Estimator disabled: estimates empty, trajectory/observations still produced.
+TEST(ExperimentRunnerTest, EstimatorDisabled) {
+    rsse::ExperimentConfig config;
+    config.simulation.dt = 0.01;
+    config.simulation.duration = 0.5;
+    config.control = rsse::Control{1.0, 0.0};
+    config.sensors.gps.enabled = true;
+    config.sensors.gps.period = 0.1;
+    config.sensors.gps.noise.enabled = false;
+    config.estimator.enabled = false;
+
+    rsse::ExperimentRunner runner(config);
+    const rsse::ExperimentResult result = runner.run();
+
+    ASSERT_EQ(result.trajectory.size(), 51u);
+    ASSERT_EQ(result.observations.size(), 6u);
+    EXPECT_TRUE(result.estimates.empty());
+    EXPECT_TRUE(result.warnings.empty());
+}
+
+// Partial r_x/r_y surfaces a warning in the result (plumbing to warnings_).
+TEST(ExperimentRunnerTest, PartialRWarningSurfaced) {
+    rsse::ExperimentConfig config;
+    config.simulation.duration = 0.5;
+    config.estimator.enabled = true;
+    config.estimator.r_x = 0.1;  // r_y left unset
+
+    rsse::ExperimentRunner runner(config);
+    const rsse::ExperimentResult result = runner.run();
+
+    ASSERT_EQ(result.warnings.size(), 1u);
+    EXPECT_NE(result.warnings[0].find("r_x"), std::string::npos);
+    // The run still completes: the estimator falls back to the GPS noise
+    // covariance and produces one estimate per step.
+    ASSERT_EQ(result.trajectory.size(), 51u);
+    ASSERT_EQ(result.estimates.size(), 51u);
+}
