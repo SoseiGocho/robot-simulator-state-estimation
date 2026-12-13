@@ -99,7 +99,7 @@
 - さもなくば `R = gps_noise ? gps_noise->covariance() : Eigen::Matrix2d::Zero()`。
 - `r_x` / `r_y` の一方のみが指定（`has_value()` が異なる）とき、`warning` に `"only one of estimator.r_x / estimator.r_y is set; R is derived from the GPS noise covariance instead."` を代入（`"Warning: "` 接頭辞と改行は main 側の責務）。それ以外は `warning` を空にする。
 
-- [ ] **Step 1: 失敗するテストを書く**
+- [x] **Step 1: 失敗するテストを書く**
 
 `test/test_kf.cpp` に `#include "robot_simulator_state_estimation/noise_model.hpp"` を追加し、末尾に `// --- derive_observation_covariance ---` 節を新設する:
 
@@ -147,21 +147,21 @@ TEST(DeriveObservationCovarianceTest, PartialRSetsWarning) {
 }
 ```
 
-- [ ] **Step 2: ビルドして RED を確認する**
+- [x] **Step 2: ビルドして RED を確認する**
 
 Run: `cmake --build --preset debug --parallel --target test_kf && ctest --preset debug -R test_kf`
 Expected: コンパイルエラー（`derive_observation_covariance` 未定義）— valid な RED
 
-- [ ] **Step 3: `state_estimator_factory.hpp` に実装する**
+- [x] **Step 3: `state_estimator_factory.hpp` に実装する**
 
 `#include "robot_simulator_state_estimation/noise_model.hpp"` を追加し、`create_state_estimator` の直後に inline free function `derive_observation_covariance` を置く。doc comment に「`r_x` / `r_y` 両方指定時は `diag(r_x², r_y²)`、さもなくば GPS ノイズ covariance（無効時零）。片方のみ指定時は `warning` を設定」と書く。本体は上記挙動仕様どおり（分岐は `est.r_x.has_value() != est.r_y.has_value()` で警告判定、`est.r_x.has_value() && est.r_y.has_value()` で明示 R 判定）。
 
-- [ ] **Step 4: ビルドして GREEN を確認する**
+- [x] **Step 4: ビルドして GREEN を確認する**
 
 Run: `cmake --build --preset debug --parallel --target test_kf && ctest --preset debug -R test_kf`
 Expected: PASS
 
-- [ ] **Step 5: コミットする**
+- [x] **Step 5: コミットする**
 
 ```bash
 git add include/robot_simulator_state_estimation/state_estimator_factory.hpp test/test_kf.cpp
@@ -192,7 +192,7 @@ git commit -m "[add] Add derive_observation_covariance helper for estimator R de
 - `run()`: main.cpp:563-612 のループを忠実に再現。`n_steps = lround(duration / dt)`。`t=0`: 軌道点を push、`gps_schedule_->due(0.0)` なら観測を計算して記録＋`estimator_->update`、推定値を push。`k=1..n_steps`: `estimator_->predict(control, dt)` → `simulator_.step(control)` → 軌道点 push → `due(time)` なら観測計算＋記録＋`estimator_->update` → 推定値 push。観測計算は `gps_sensor_.observe(simulator_.state())` を `gps_noise_` が非 null なら `apply(obs, gps_rng_)`。`ExperimentResult` に各ベクタと `warnings_` を積んで返す。
 - `run()` は 1 回実行を想定（設計決定 2）。内部ループは将来 `step()` 化できるよう独立した形に保つ。
 
-- [ ] **Step 1: 失敗するテストを書く**
+- [x] **Step 1: 失敗するテストを書く**
 
 `test/test_experiment_runner.cpp` を新規作成する。`test/CMakeLists.txt` に `test_experiment_runner` の 3 セット（`add_executable` / `target_link_libraries`（`robot_simulator_state_estimation_lib`, `GTest::gtest_main`）/ `add_test`）を、`test/.gitignore` に `!/test_experiment_runner.cpp` を、`include/robot_simulator_state_estimation/.gitignore` に `!/experiment_runner.hpp` を追記する。最低限次のテストを置く:
 
@@ -273,25 +273,25 @@ TEST(ExperimentRunnerTest, PartialRWarningSurfaced) {
 
 `EstimatorTracksTruth` / `GpsDisabledEstimatorOn` / `EstimatorDisabled` / `PartialRWarningSurfaced` は具体的な値でアサートする（テストを書くときは正確な期待値を埋める）。
 
-- [ ] **Step 2: ビルドして RED を確認する**
+- [x] **Step 2: ビルドして RED を確認する**
 
 Run: `cmake --preset debug && cmake --build --preset debug --parallel --target test_experiment_runner && ctest --preset debug -R test_experiment_runner`
 Expected: コンパイルエラー（`experiment_runner.hpp` / `ExperimentRunner` 未定義）— valid な RED
 
-- [ ] **Step 3: `experiment_runner.hpp` に実装する**
+- [x] **Step 3: `experiment_runner.hpp` に実装する**
 
 上記実装方針どおり `ExperimentResult` と `ExperimentRunner` を header-only で実装する。`run()` のループは main.cpp:563-612 と同一順序・同一計算。RNG は `config.simulation.seed` で双方シード（挙動保存）。コピー・ムーブを `= delete`。doc comment に「`run()` は 1 回実行を想定。WebUI 用の `step()` / `reset()` は将来追加予定」と書く。
 
-- [ ] **Step 4: ビルドして GREEN を確認する**
+- [x] **Step 4: ビルドして GREEN を確認する**
 
 Run: `cmake --build --preset debug --parallel --target test_experiment_runner && ctest --preset debug -R test_experiment_runner`
 Expected: PASS
 
-- [ ] **Step 5: AGENTS.md の test 一覧を更新する**
+- [x] **Step 5: AGENTS.md の test 一覧を更新する**
 
 `AGENTS.md` の「`test/` — テスト（現状 …）」行に `test_experiment_runner` を追記する。
 
-- [ ] **Step 6: コミットする**
+- [x] **Step 6: コミットする**
 
 ```bash
 git add include/robot_simulator_state_estimation/experiment_runner.hpp \
@@ -311,21 +311,21 @@ git commit -m "[add] Add ExperimentRunner extracting the experiment loop from ma
 
 CLI 解析（main.cpp:96-512）と設定マージ／検証は変更しない。実験ループ部分（main.cpp:514-628）を runner 呼び出しに置き換える。
 
-- [ ] **Step 1: ベースラインを取得する（リファクタリング前）**
+- [x] **Step 1: ベースラインを取得する（リファクタリング前）**
 
 ```bash
 cmake --preset debug && cmake --build --preset debug --parallel
 mkdir -p /tmp/opencode/baseline
 # 主要経路をカバーする設定で出力を取り、ベースラインとして保存する（既定 seed=42 で決定論的）
 B=/tmp/opencode/baseline
-./build/debug/robot_simulator_state_estimation --duration 1 --output $B/traj.csv --gps-output $B/gps.csv
-./build/debug/robot_simulator_state_estimation --estimator on --duration 2 --output $B/traj_est.csv --gps-output $B/gps_est.csv --estimator-output $B/est_est.csv
-./build/debug/robot_simulator_state_estimation --process-noise on --duration 2 --output $B/traj_pn.csv --gps-output $B/gps_pn.csv
-./build/debug/robot_simulator_state_estimation --process-noise on --estimator on --duration 2 --output $B/traj_both.csv --gps-output $B/gps_both.csv --estimator-output $B/est_both.csv
-./build/debug/robot_simulator_state_estimation --estimator-type kf --estimator on --duration 2 --output $B/traj_kf.csv --gps-output $B/gps_kf.csv --estimator-output $B/est_kf.csv
+./build/debug/source/robot_simulator_state_estimation --duration 1 --output $B/traj.csv --gps-output $B/gps.csv
+./build/debug/source/robot_simulator_state_estimation --estimator on --duration 2 --output $B/traj_est.csv --gps-output $B/gps_est.csv --estimator-output $B/est_est.csv
+./build/debug/source/robot_simulator_state_estimation --process-noise on --duration 2 --output $B/traj_pn.csv --gps-output $B/gps_pn.csv
+./build/debug/source/robot_simulator_state_estimation --process-noise on --estimator on --duration 2 --output $B/traj_both.csv --gps-output $B/gps_both.csv --estimator-output $B/est_both.csv
+./build/debug/source/robot_simulator_state_estimation --estimator-type kf --estimator on --duration 2 --output $B/traj_kf.csv --gps-output $B/gps_kf.csv --estimator-output $B/est_kf.csv
 ```
 
-- [ ] **Step 2: `main.cpp` を配線し直す**
+- [x] **Step 2: `main.cpp` を配線し直す**
 
 main.cpp:514-612（プロセスノイズ／GPS／推定器のセットアップ＋ループ）を次へ置き換える:
 
@@ -346,34 +346,34 @@ CSV 書き出し（main.cpp:614-628）は `result.trajectory` / `result.observat
 
 不要になった include（`gps_sensor.hpp` / `noise_model.hpp` / `noisy_simulator.hpp` / `observation_schedule.hpp` / `process_noise.hpp` / `simulator.hpp` / `state_estimator.hpp` / `state_estimator_factory.hpp`）を削除し、`experiment_runner.hpp` を追加する。`config.hpp` / `csv_writer.hpp` / `type.hpp` は残す（main が引き続き参照する）。
 
-- [ ] **Step 3: ビルドする**
+- [x] **Step 3: ビルドする**
 
 Run: `cmake --build --preset debug --parallel`
 Expected: 成功（警告なし）
 
-- [ ] **Step 4: 回帰確認（ベースラインとの diff）＋手動検証**
+- [x] **Step 4: 回帰確認（ベースラインとの diff）＋手動検証**
 
 ```bash
 # Step 1 と同一コマンドで出力を取り（出力先だけ /tmp/opencode/after に変える）、ベースラインと diff
 A=/tmp/opencode/after; B=/tmp/opencode/baseline; mkdir -p $A
-./build/debug/robot_simulator_state_estimation --duration 1 --output $A/traj.csv --gps-output $A/gps.csv
-./build/debug/robot_simulator_state_estimation --estimator on --duration 2 --output $A/traj_est.csv --gps-output $A/gps_est.csv --estimator-output $A/est_est.csv
-./build/debug/robot_simulator_state_estimation --process-noise on --duration 2 --output $A/traj_pn.csv --gps-output $A/gps_pn.csv
-./build/debug/robot_simulator_state_estimation --process-noise on --estimator on --duration 2 --output $A/traj_both.csv --gps-output $A/gps_both.csv --estimator-output $A/est_both.csv
-./build/debug/robot_simulator_state_estimation --estimator-type kf --estimator on --duration 2 --output $A/traj_kf.csv --gps-output $A/gps_kf.csv --estimator-output $A/est_kf.csv
+./build/debug/source/robot_simulator_state_estimation --duration 1 --output $A/traj.csv --gps-output $A/gps.csv
+./build/debug/source/robot_simulator_state_estimation --estimator on --duration 2 --output $A/traj_est.csv --gps-output $A/gps_est.csv --estimator-output $A/est_est.csv
+./build/debug/source/robot_simulator_state_estimation --process-noise on --duration 2 --output $A/traj_pn.csv --gps-output $A/gps_pn.csv
+./build/debug/source/robot_simulator_state_estimation --process-noise on --estimator on --duration 2 --output $A/traj_both.csv --gps-output $A/gps_both.csv --estimator-output $A/est_both.csv
+./build/debug/source/robot_simulator_state_estimation --estimator-type kf --estimator on --duration 2 --output $A/traj_kf.csv --gps-output $A/gps_kf.csv --estimator-output $A/est_kf.csv
 for f in traj.csv gps.csv traj_est.csv gps_est.csv est_est.csv traj_pn.csv gps_pn.csv traj_both.csv gps_both.csv est_both.csv traj_kf.csv gps_kf.csv est_kf.csv; do
     diff $B/$f $A/$f && echo "OK $f" || echo "DIFF $f"
 done
 
 # 手動検証（既存 EKF 計画 Task 4 と同じ観点）
-./build/debug/robot_simulator_state_estimation --estimator on --gps off --duration 2 --out none   # クラッシュしない
-./build/debug/robot_simulator_state_estimation --estimator on --estimator-r-x 0.5 --duration 2 --out none 2>&1 | grep Warning  # 片方のみ指定で警告
-./build/debug/robot_simulator_state_estimation --estimator-q-x -1 --out none; echo "exit=$?"  # 終了コード 1
+./build/debug/source/robot_simulator_state_estimation --estimator on --gps off --duration 2 --out none   # クラッシュしない
+./build/debug/source/robot_simulator_state_estimation --estimator on --estimator-r-x 0.5 --duration 2 --out none 2>&1 | grep Warning  # 片方のみ指定で警告
+./build/debug/source/robot_simulator_state_estimation --estimator-q-x -1 --out none; echo "exit=$?"  # 終了コード 1
 ```
 
 全 CSV がベースラインと一致（`OK`）し、サマリ文本・終了コード・警告出力が従来と同一であることを確認する。
 
-- [ ] **Step 5: コミットする**
+- [x] **Step 5: コミットする**
 
 ```bash
 git add source/main.cpp

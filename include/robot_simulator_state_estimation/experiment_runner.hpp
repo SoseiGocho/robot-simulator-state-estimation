@@ -6,7 +6,6 @@
 #include <memory>
 #include <random>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "robot_simulator_state_estimation/config.hpp"
