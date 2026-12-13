@@ -8,6 +8,7 @@
 !/experiment_runner.hpp
 !/extended_kalman_filter.hpp
 !/gps_sensor.hpp
+!/kinematics.hpp
 !/linear_kalman_filter.hpp
 !/motion_model.hpp
 !/noise_model.hpp
