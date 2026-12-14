@@ -96,7 +96,7 @@ KF の θ=0 回り固定線形化は意図されたモデル不一致機能（�
 1. **Integrator の設定／CLI 選択**: シミュレータ／フィルタごとに Integrator を選ぶ JSON キー・CLI フラグ。後続計画。
 2. **`NoisySimulator` / `ExperimentRunner` への Integrator 注入**: 現状は `Simulator` / EKF の既定を使う。設定統合と同時に追加する。
 3. **その他のキネマティクス（car-like など）**: フレームワークは拡張可能だが、今回は `UnicycleKinematics` のみ。
-4. **`LinearKalmanFilter` の新フレームワークでの再表現**: 現状維持（設計決定 3）。
+4. **`LinearKalmanFilter` の新フレームワークでの再表現**: 現状維持（設計決定 3）。（のち `2026-12-14-lkf-integrator-reexpression.md` で実装。設計決定 3 は歴史記録として残す。）
 5. **実装での数値微分**: 明示的に却下（すべて解析的ヤコビアン）。数値微分はテスト検証のみ。
 6. **RNG シード相関の修正・θ wrap 不変条件の集約・Sensor 抽象など**: その他の設計レビュー指摘はそれぞれ別計画。
 
