@@ -1,5 +1,8 @@
 #include "robot_simulator_state_estimation/config.hpp"
 #include "robot_simulator_state_estimation/experiment_runner.hpp"
+#include "robot_simulator_state_estimation/integrator.hpp"
+#include "robot_simulator_state_estimation/kinematics.hpp"
+#include "robot_simulator_state_estimation/simulator.hpp"
 #include "robot_simulator_state_estimation/type.hpp"
 
 #include <cstddef>
@@ -164,4 +167,55 @@ TEST(ExperimentRunnerTest, PartialRWarningSurfaced) {
     // covariance and produces one estimate per step.
     ASSERT_EQ(result.trajectory.size(), 51u);
     ASSERT_EQ(result.estimates.size(), 51u);
+}
+
+// simulator.integrator = "euler" is wired through: the trajectory matches a
+// manually Euler-stepped Simulator and differs from the Exact default.
+TEST(ExperimentRunnerTest, SimulatorIntegratorEulerWiring) {
+    rsse::ExperimentConfig config;
+    config.simulation.dt = 0.5;
+    config.simulation.duration = 1.0;
+    config.control = rsse::Control{1.0, 0.2};  // omega != 0 distinguishes schemes
+    config.process_noise.enabled = false;
+    config.sensors.gps.enabled = false;
+    config.estimator.enabled = false;
+    config.simulation.integrator = "euler";
+
+    rsse::ExperimentRunner runner(config);
+    const rsse::ExperimentResult result = runner.run();
+
+    rsse::Simulator euler_ref(config.simulation, config.initial_state,
+                              std::make_unique<rsse::EulerIntegrator>(
+                                  std::make_unique<rsse::UnicycleKinematics>()));
+    rsse::Simulator exact_ref(config.simulation, config.initial_state);
+    ASSERT_EQ(result.trajectory.size(), 3u);  // t = 0, 0.5, 1.0
+    EXPECT_TRUE(result.trajectory[0].state.isApprox(config.initial_state, 1e-12));
+    for (std::size_t k = 1; k < result.trajectory.size(); ++k) {
+        euler_ref.step(config.control);
+        exact_ref.step(config.control);
+        EXPECT_TRUE(result.trajectory[k].state.isApprox(euler_ref.state(), 1e-12));
+        EXPECT_FALSE(result.trajectory[k].state.isApprox(exact_ref.state(), 1e-12));
+    }
+}
+
+// Default: the simulator integrator is Exact.
+TEST(ExperimentRunnerTest, SimulatorIntegratorDefaultsToExact) {
+    rsse::ExperimentConfig config;
+    config.simulation.dt = 0.5;
+    config.simulation.duration = 1.0;
+    config.control = rsse::Control{1.0, 0.2};
+    config.process_noise.enabled = false;
+    config.sensors.gps.enabled = false;
+    config.estimator.enabled = false;
+
+    rsse::ExperimentRunner runner(config);
+    const rsse::ExperimentResult result = runner.run();
+
+    rsse::Simulator exact_ref(config.simulation, config.initial_state);
+    ASSERT_EQ(result.trajectory.size(), 3u);
+    EXPECT_TRUE(result.trajectory[0].state.isApprox(config.initial_state, 1e-12));
+    for (std::size_t k = 1; k < result.trajectory.size(); ++k) {
+        exact_ref.step(config.control);
+        EXPECT_TRUE(result.trajectory[k].state.isApprox(exact_ref.state(), 1e-12));
+    }
 }

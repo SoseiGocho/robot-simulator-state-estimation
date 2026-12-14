@@ -5,6 +5,7 @@
 #include <random>
 
 #include "robot_simulator_state_estimation/angle.hpp"
+#include "robot_simulator_state_estimation/integrator.hpp"
 #include "robot_simulator_state_estimation/process_noise.hpp"
 #include "robot_simulator_state_estimation/simulator.hpp"
 #include "robot_simulator_state_estimation/type.hpp"
@@ -20,11 +21,14 @@ class NoisySimulator {
 public:
     // `process_noise` may be null (disabled), in which case no perturbation
     // is applied and the trajectory matches Simulator exactly. `rng` is not
-    // owned; it must outlive this object.
+    // owned; it must outlive this object. Ownership of `integrator` is
+    // transferred to the underlying Simulator; the default ExactIntegrator
+    // preserves the behavior of existing 4-argument calls.
     explicit NoisySimulator(const SimulationConfig& config, const State& initial_state,
                             std::unique_ptr<ProcessNoiseModel> process_noise,
-                            std::mt19937& rng)
-        : simulator_(config, initial_state),
+                            std::mt19937& rng,
+                            std::unique_ptr<Integrator> integrator = std::make_unique<ExactIntegrator>())
+        : simulator_(config, initial_state, std::move(integrator)),
           dt_(config.dt),
           process_noise_(std::move(process_noise)),
           rng_(&rng) {}
