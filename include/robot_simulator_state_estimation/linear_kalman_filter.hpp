@@ -25,7 +25,8 @@ namespace robot_simulator_state_estimation {
 // model h(x) = (x, y), identical to the EKF's.
 class LinearKalmanFilter final : public StateEstimator {
 public:
-    // All arguments are copied. `process_noise_density` holds the per-axis
+    // `initial_state`, `initial_covariance`, `process_noise_density` and
+    // `observation_covariance` are copied. `process_noise_density` holds the per-axis
     // noise spectral densities (q_x, q_y, q_theta) on its diagonal; only the
     // diagonal entries are used. `observation_covariance` is the
     // observation-noise covariance R; it may be zero for exact observations.

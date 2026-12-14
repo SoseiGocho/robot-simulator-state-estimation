@@ -50,7 +50,7 @@ Euler 離散化との対応:
 - Consumes: `Kinematics` 基底（`virtual State derivative(const State&, const Control&) const`、`virtual Eigen::Matrix3d jacobian(const State&, const Control&) const`）
 - Produces: `class LinearizedUnicycleKinematics final : public Kinematics`（引数なしコンストラクタ）。Task 2 が既定 Integrator の構築に使う。
 
-- [ ] **Step 1: 失敗するテストを書く**（`test/test_kinematics.cpp` に追加）
+- [x] **Step 1: 失敗するテストを書く**（`test/test_kinematics.cpp` に追加）
 
 ```cpp
 // LinearizedUnicycleKinematics: derivative = J(0)*x + f(0, u) = (v, v*theta, w).
@@ -74,12 +74,12 @@ TEST(LinearizedUnicycleKinematicsTest, JacobianIsConstantInState) {
 }
 ```
 
-- [ ] **Step 2: ビルドして RED を確認する**
+- [x] **Step 2: ビルドして RED を確認する**
 
 Run: `cmake --build --preset debug --parallel --target test_kinematics && ctest --preset debug -R test_kinematics`
 Expected: `LinearizedUnicycleKinematics` 未定義によるコンパイルエラー（valid な RED）。
 
-- [ ] **Step 3: `include/robot_simulator_state_estimation/kinematics.hpp` に `LinearizedUnicycleKinematics` を実装する**
+- [x] **Step 3: `include/robot_simulator_state_estimation/kinematics.hpp` に `LinearizedUnicycleKinematics` を実装する**
 
 `UnicycleKinematics` の直後に追加する。クラスコメントには「θ=0 回りの固定線形化 `dx/dt = J(0)·x + f(0, u)`。線形化は推定とともに動かず、この kinematics で構築したフィルタは θ の増大とともに真の非線形運動から発散する」ことと、`derivative = (v, v·θ, ω)`・`jacobian = 定数 J(0)`（`J(0)(1,2) = v`、状態に依存しない）ことを書く。本体:
 
@@ -104,12 +104,12 @@ public:
 };
 ```
 
-- [ ] **Step 4: ビルドして GREEN を確認する**
+- [x] **Step 4: ビルドして GREEN を確認する**
 
 Run: `cmake --build --preset debug --parallel --target test_kinematics && ctest --preset debug -R test_kinematics`
 Expected: PASS（新規 2 件 + 既存 `UnicycleKinematicsTest` 4 件）。
 
-- [ ] **Step 5: コミットする**
+- [x] **Step 5: コミットする**
 
 ```bash
 git add include/robot_simulator_state_estimation/kinematics.hpp test/test_kinematics.cpp
@@ -126,7 +126,7 @@ git commit -m "[add] Add LinearizedUnicycleKinematics for fixed theta=0 lineariz
 - Consumes: Task 1 の `LinearizedUnicycleKinematics`、`Integrator` / `EulerIntegrator`（`integrator.hpp` は `kinematics.hpp` を取り込む）
 - Produces: `LinearKalmanFilter(const State&, const Eigen::Matrix3d&, const Eigen::Matrix3d&, const Eigen::Matrix2d&, std::unique_ptr<Integrator> integrator = std::make_unique<EulerIntegrator>(std::make_unique<LinearizedUnicycleKinematics>()))`。`create_state_estimator` は無改修でこの既定を使う。
 
-- [ ] **Step 1: 失敗するテストを書く**（`test/test_kf.cpp` に追加。`#include <memory>` を追加する）
+- [x] **Step 1: 失敗するテストを書く**（`test/test_kf.cpp` に追加。`#include <memory>` を追加する）
 
 ```cpp
 // The KF uses the Integrator injected via the constructor (here Euler over the
@@ -184,12 +184,12 @@ TEST(LinearKalmanFilterTest, MatchesEKFWithSameIntegrator) {
 
 注: `test_kf.cpp` は既に `extended_kalman_filter.hpp` と `integrator.hpp` を include 済み。θ は 50 step × ω=0.5 × dt=0.01 で 0.25 rad にとどまり wrap 発火なし（EKF の `PredictMatchesInjectedExactIntegrator` と同じ設計）。
 
-- [ ] **Step 2: ビルドして RED を確認する**
+- [x] **Step 2: ビルドして RED を確認する**
 
 Run: `cmake --build --preset debug --parallel --target test_kf && ctest --preset debug -R test_kf`
 Expected: 第5引数（Integrator）を受け付けない現行 KF によるコンパイルエラー（valid な RED）。
 
-- [ ] **Step 3: `include/robot_simulator_state_estimation/linear_kalman_filter.hpp` を書き換える**
+- [x] **Step 3: `include/robot_simulator_state_estimation/linear_kalman_filter.hpp` を書き換える**
 
 EKF（`extended_kalman_filter.hpp`）を鏡にする。変更点:
 
@@ -207,14 +207,14 @@ P_ = F * P_ * F.transpose() + Q;
 
 5. メンバに `std::unique_ptr<Integrator> integrator_;` を追加（`update` は不変）。
 
-- [ ] **Step 4: ビルドして GREEN を確認する**
+- [x] **Step 4: ビルドして GREEN を確認する**
 
 Run: `cmake --build --preset debug --parallel --target test_kf && ctest --preset debug -R test_kf`
 Expected: PASS。**既存テスト（`PredictStraightLine` / `CovariancePropagation` / `ThetaStaysWrapped` / `DivergesFromNonlinearButStaysFinite` / update 系 / factory 系）は未変更で全てパスすること** — これが挙動保存の証明。`CovariancePropagation` の期待値 `{0.1, 0.05, 0.5}` と `F_lin·P0·F_linᵀ + Q` が new path でその通りになること。
 
 続けて全体リグレッション: `ctest --preset debug`（factory / experiment_runner / noisy_simulator 等が KF を間接使用するため）。Expected: 全件 PASS。
 
-- [ ] **Step 5: コミットする**
+- [x] **Step 5: コミットする**
 
 ```bash
 git add include/robot_simulator_state_estimation/linear_kalman_filter.hpp test/test_kf.cpp
@@ -230,11 +230,11 @@ git commit -m "[update] Re-express LinearKalmanFilter with an injectable Integra
 - Consumes: なし（ドキュメントのみ）
 - Produces: なし
 
-- [ ] **Step 1: 旧計画の Out of Scope 4 に差し替え先を記す**
+- [x] **Step 1: 旧計画の Out of Scope 4 に差し替え先を記す**
 
 `4. **LinearKalmanFilter の新フレームワークでの再表現**: 現状維持（設計決定 3）。` の末尾に「（のち `2026-12-14-lkf-integrator-reexpression.md` で実装。設計決定 3 は歴史記録として残す。）」を補記する。設計決定 3 本文は変更しない（当時の判断の記録）。
 
-- [ ] **Step 2: コミットする**
+- [x] **Step 2: コミットする**
 
 ```bash
 git add document/plan/2026-12-13-kinematics-integrator.md
