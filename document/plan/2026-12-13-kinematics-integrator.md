@@ -55,7 +55,7 @@ git commit -m "[add] Add ADR for the Kinematics + Integrator motion-model refact
 
 ### 2. EKF は EulerIntegrator を既定に保つ
 
-現状の EKF は Euler（`MotionModel`）＋手書きヤコビアン。再編後も EKF は `EulerIntegrator` を使い、そのヤコビアン F = I + (∂f/∂x)·dt は手書き式と完全一致 → 挙動保存。シミュレータ（Exact）と EKF（Euler）が ω≠0 で意図された非対称の不一致を形成する。
+現状の EKF は Euler（`MotionModel`）＋手書きヤコビアン。再編後も EKF は `EulerIntegrator` を使い、そのヤコビアン F = I + (∂f/∂x)·dt は手書き式と完全一致 → 挙動保存。シミュレータ（Exact）と EKF（Euler）が ω≠0 で意図された非対称の不一致を形成する。（のち `2026-12-14-integrator-config-selection.md` で覆す: 推定器の既定は RK4。ADR の『フィルタは離散化 Integrator を使う』原則は保存される。本節は歴史記録として残す。）
 
 ### 3. LinearKalmanFilter は現状維持（再表現しない）
 
@@ -93,8 +93,8 @@ KF の θ=0 回り固定線形化は意図されたモデル不一致機能（�
 
 以下は明示的にスコープ外。必要になったら別途計画を書くこと。
 
-1. **Integrator の設定／CLI 選択**: シミュレータ／フィルタごとに Integrator を選ぶ JSON キー・CLI フラグ。後続計画。
-2. **`NoisySimulator` / `ExperimentRunner` への Integrator 注入**: 現状は `Simulator` / EKF の既定を使う。設定統合と同時に追加する。
+1. **Integrator の設定／CLI 選択**: シミュレータ／フィルタごとに Integrator を選ぶ JSON キー・CLI フラグ。後続計画。（のち `2026-12-14-integrator-config-selection.md` で実装。）
+2. **`NoisySimulator` / `ExperimentRunner` への Integrator 注入**: 現状は `Simulator` / EKF の既定を使う。設定統合と同時に追加する。（のち `2026-12-14-integrator-config-selection.md` で実装。）
 3. **その他のキネマティクス（car-like など）**: フレームワークは拡張可能だが、今回は `UnicycleKinematics` のみ。
 4. **`LinearKalmanFilter` の新フレームワークでの再表現**: 現状維持（設計決定 3）。（のち `2026-12-14-lkf-integrator-reexpression.md` で実装。設計決定 3 は歴史記録として残す。）
 5. **実装での数値微分**: 明示的に却下（すべて解析的ヤコビアン）。数値微分はテスト検証のみ。
