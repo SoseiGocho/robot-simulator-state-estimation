@@ -155,19 +155,19 @@ git commit -m "[update] Select KalmanFilter with explicit integrator per estimat
 
 Task 2 後、このクラスへの参照はゼロ（デッドコード）。
 
-- [ ] **Step 1: 残参照ゼロを確認する**
+- [x] **Step 1: 残参照ゼロを確認する**
 
 Run: `grep -rn "LinearKalmanFilter\|linear_kalman_filter" --include="*.hpp" --include="*.cpp" --include="*.txt" include/ library/ source/ test/`
 Expected: 出力なし（`.gitignore` は対象外）
 
-- [ ] **Step 2: 削除して全件回帰する**
+- [x] **Step 2: 削除して全件回帰する**
 
 `linear_kalman_filter.hpp` を削除し、`include/robot_simulator_state_estimation/.gitignore` からエントリを削除。
 
 Run: `cmake --build --preset debug --parallel && ctest --preset debug`
 Expected: 全 PASS
 
-- [ ] **Step 3: コミットする**
+- [x] **Step 3: コミットする**
 
 ```bash
 git add include/robot_simulator_state_estimation/.gitignore
