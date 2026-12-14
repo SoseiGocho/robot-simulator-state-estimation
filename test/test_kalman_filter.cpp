@@ -197,3 +197,114 @@ TEST(KalmanFilterTest, TracksConsistentTruth) {
     EXPECT_NEAR(filter.state()[0], truth[0], 1e-3);
     EXPECT_NEAR(filter.state()[1], truth[1], 1e-3);
 }
+
+// --- linearized configuration (Euler over the fixed theta = 0 linearization) ---
+
+// Predict-only (Q = 0, no update): a straight line (v=1, w=0, theta=0) gives
+// x growing by v*dt per step, y and theta unchanged.
+TEST(KalmanFilterTest, PredictStraightLineLinearized) {
+    rsse::KalmanFilter filter(rsse::State::Zero(), Eigen::Matrix3d::Identity(),
+                              Eigen::Matrix3d::Zero(), Eigen::Matrix2d::Zero(),
+                              std::make_unique<rsse::EulerIntegrator>(
+                                  std::make_unique<rsse::LinearizedUnicycleKinematics>()));
+    const rsse::Control u{1.0, 0.0};
+    for (int k = 1; k <= 10; ++k) {
+        filter.predict(u, 0.01);
+        EXPECT_DOUBLE_EQ(filter.state()[0], 0.01 * k);
+        EXPECT_DOUBLE_EQ(filter.state()[1], 0.0);
+        EXPECT_DOUBLE_EQ(filter.state()[2], 0.0);
+    }
+}
+
+// Covariance propagates as P = F_lin P F_lin^T + Q with the fixed theta=0
+// linearization: F_lin does not depend on the current estimate.
+TEST(KalmanFilterTest, CovariancePropagationLinearized) {
+    const rsse::State x0{0.0, 0.0, 0.5};
+    Eigen::Matrix3d P0;
+    P0 << 4.0, 1.0, 0.0,
+          1.0, 2.0, 0.5,
+          0.0, 0.5, 3.0;
+    Eigen::Matrix3d q_density = Eigen::Matrix3d::Zero();
+    q_density(0, 0) = 0.1;
+    q_density(1, 1) = 0.2;
+    q_density(2, 2) = 0.3;
+    rsse::KalmanFilter filter(x0, P0, q_density, Eigen::Matrix2d::Zero(),
+                              std::make_unique<rsse::EulerIntegrator>(
+                                  std::make_unique<rsse::LinearizedUnicycleKinematics>()));
+
+    const double dt = 0.1;
+    const rsse::Control u{1.0, 0.0};  // v = 1; w does not enter F_lin
+
+    // Fixed linearization at theta = 0 (independent of x0[2] = 0.5):
+    // F_lin = [1, 0, 0; 0, 1, v dt; 0, 0, 1].
+    Eigen::Matrix3d F_lin;
+    F_lin << 1.0, 0.0, 0.0,
+             0.0, 1.0, 1.0 * dt,
+             0.0, 0.0, 1.0;
+    // Q = diag(q^2 * dt) from the spectral density.
+    Eigen::Matrix3d Q = Eigen::Matrix3d::Zero();
+    Q(0, 0) = 0.1 * 0.1 * dt;
+    Q(1, 1) = 0.2 * 0.2 * dt;
+    Q(2, 2) = 0.3 * 0.3 * dt;
+
+    filter.predict(u, dt);
+    // Mean: one Euler step on the linearized model from x0 gives
+    // (v dt, v dt theta0, theta0) = (0.1, 0.05, 0.5).
+    EXPECT_TRUE(filter.state().isApprox(rsse::State{0.1, 0.05, 0.5}, kTol));
+    const Eigen::Matrix3d expected = F_lin * P0 * F_lin.transpose() + Q;
+    EXPECT_TRUE(filter.covariance().isApprox(expected, kTol));
+}
+
+// Theta stays wrapped into [-pi, pi] even after many turning steps: the linear
+// model adds w*dt to theta without bound, so predict must wrap it.
+TEST(KalmanFilterTest, ThetaStaysWrappedLinearized) {
+    rsse::KalmanFilter filter(rsse::State::Zero(), Eigen::Matrix3d::Identity(),
+                              Eigen::Matrix3d::Zero(), Eigen::Matrix2d::Zero(),
+                              std::make_unique<rsse::EulerIntegrator>(
+                                  std::make_unique<rsse::LinearizedUnicycleKinematics>()));
+    // w = 0.2 rad/s sweeps 4 rad over 2000 steps, so the run crosses the
+    // +pi wrap boundary once (unwrapped theta would reach 4 rad).
+    const rsse::Control u{1.0, 0.2};
+    const double dt = 0.01;
+    double previous_theta = 0.0;
+    bool wrapped = false;
+    for (int k = 1; k <= 2000; ++k) {
+        filter.predict(u, dt);
+        const double theta = filter.state()[2];
+        EXPECT_GE(theta, -kPi);
+        EXPECT_LE(theta, kPi);
+        if (theta < previous_theta) {
+            wrapped = true;  // crossed +pi and came back at -pi
+        }
+        previous_theta = theta;
+    }
+    EXPECT_TRUE(wrapped);  // the run actually crossed the wrap boundary
+}
+
+// The fixed linear model diverges from the true nonlinear motion as theta
+// grows, yet the covariance stays finite.
+TEST(KalmanFilterTest, DivergesFromNonlinearButStaysFinite) {
+    rsse::ExactIntegrator exact;
+    const rsse::Control u{1.0, 0.2};  // turning: theta reaches ~2 rad in 10 s
+    rsse::State truth = rsse::State::Zero();
+    rsse::KalmanFilter filter(rsse::State::Zero(), Eigen::Matrix3d::Identity(),
+                              Eigen::Matrix3d::Zero(), Eigen::Matrix2d::Zero(),
+                              std::make_unique<rsse::EulerIntegrator>(
+                                  std::make_unique<rsse::LinearizedUnicycleKinematics>()));
+    const double dt = 0.01;
+    double gap_when_theta_large = 0.0;
+    bool captured = false;
+    for (int k = 1; k <= 1000; ++k) {
+        filter.predict(u, dt);
+        truth = exact.step(truth, u, dt);
+        if (!captured && truth[2] > 0.5) {
+            gap_when_theta_large = (filter.state() - truth).norm();
+            captured = true;
+        }
+    }
+    const double final_gap = (filter.state() - truth).norm();
+    EXPECT_TRUE(captured);
+    EXPECT_GT(final_gap, gap_when_theta_large);  // divergence keeps growing
+    EXPECT_GT(final_gap, 1.0);                   // clearly separated by t = 10 s
+    EXPECT_TRUE(filter.covariance().allFinite());
+}

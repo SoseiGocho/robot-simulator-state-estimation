@@ -99,7 +99,7 @@ git commit -m "[update] Rename ExtendedKalmanFilter to KalmanFilter."
 
 **TDD 注記:** Task 2・3 は挙動保存リファクタリングであり、厳密な RED-GREEN は行わない。移行テストは切替前後とも GREEN（characterisation）であり、検証は全件回帰による。
 
-- [ ] **Step 1: KF 挙動テストを test_kalman_filter.cpp へ移行する**
+- [x] **Step 1: KF 挙動テストを test_kalman_filter.cpp へ移行する**
 
 以下の4テストを「線形化構成」として追加する（`EulerIntegrator(LinearizedUnicycleKinematics)` を明示注入。EKF スイートの既定構成テストは変更しない）:
 - `PredictStraightLineLinearized`（`LinearKalmanFilterTest.PredictStraightLine` から: 直線予測 x += v·dt）
@@ -111,7 +111,7 @@ git commit -m "[update] Rename ExtendedKalmanFilter to KalmanFilter."
 - `ExactObservationZeroNoise`、`SingularInnovationCovarianceStaysFinite`、`UpdateCorrectsTowardObservation`（EKF スイートと同一内容）
 - `PredictMatchesInjectedUnicycleEuler`（注入 Integrator が新既定と同一。`PredictMatchesEulerIntegrator` でカバー）
 
-- [ ] **Step 2: test_state_estimator_factory.cpp を作成する**
+- [x] **Step 2: test_state_estimator_factory.cpp を作成する**
 
 `test_kf.cpp` からの移行・書き直し:
 - `BuildsFilterByType` → 挙動ベースに書き直し（dynamic_cast は使わない）:
@@ -121,23 +121,23 @@ git commit -m "[update] Rename ExtendedKalmanFilter to KalmanFilter."
 - `DeriveObservationCovarianceTest` × 4（`ExplicitBothComponents`、`FallbackToGpsNoise`、`FallbackToZero`、`PartialRSetsWarning`）→ そのまま移設
 - `test/CMakeLists.txt` にブロック追加、`test/.gitignore` に `!/test_state_estimator_factory.cpp` 追加
 
-- [ ] **Step 3: 切替前の GREEN を確認する（characterisation）**
+- [x] **Step 3: 切替前の GREEN を確認する（characterisation）**
 
 Run: `cmake --build --preset debug --parallel && ctest --preset debug`
 Expected: 全 PASS（ファクトリは旧クラスを返すが、挙動テストは明示注入・ステップ一致で新旧両方で成立する）
 
-- [ ] **Step 4: ファクトリ "kf" 分岐を切り替える**
+- [x] **Step 4: ファクトリ "kf" 分岐を切り替える**
 
 `state_estimator_factory.hpp`: "kf" 分岐を `KalmanFilter` + 明示的 `std::make_unique<EulerIntegrator>(std::make_unique<LinearizedUnicycleKinematics>())` へ変更。`linear_kalman_filter.hpp` の include を削除。コメントの型ごとの Integrator 説明を確認・更新する。
 
-- [ ] **Step 5: test_kf.cpp を削除し、全件回帰を確認する**
+- [x] **Step 5: test_kf.cpp を削除し、全件回帰を確認する**
 
 `test/test_kf.cpp` を削除する（`MatchesEKFWithSameIntegrator` は同クラス比較となり無意味化。Task 1 までの等価性証明は記録済み）。`test/CMakeLists.txt` のブロック・`test/.gitignore` のエントリを削除し、`AGENTS.md` / `README.md` の一覧で `test_kf` → `test_state_estimator_factory` に差し替え。
 
 Run: `cmake --build --preset debug --parallel && ctest --preset debug`
 Expected: 全 PASS。`grep -rn "LinearKalmanFilter\|linear_kalman_filter" include/ library/ source/ test/` はヘッダ自身と `.gitignore` のみ（参照ゼロのデッドコード状態 — Task 3 で削除。タスク間の中間状態として意図的）。
 
-- [ ] **Step 6: コミットする**
+- [x] **Step 6: コミットする**
 
 ```bash
 git add include/robot_simulator_state_estimation/state_estimator_factory.hpp \
