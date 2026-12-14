@@ -21,11 +21,11 @@ constexpr double kTol = 1e-12;
 
 // --- create_state_estimator ---
 
-// type "ekf" builds a filter that predicts with Euler over the unicycle
-// kinematics; type "kf" predicts with Euler over the fixed theta = 0
-// linearization. Behavior-based (no dynamic_cast): with omega != 0 the
-// nonlinear and linearized steps differ, so each type is pinned by its step
-// match against an explicitly constructed integrator.
+// type "ekf" builds a filter that predicts with the default RK4 integrator
+// over the unicycle kinematics; type "kf" predicts with RK4 over the fixed
+// theta = 0 linearization. Behavior-based (no dynamic_cast): with omega != 0
+// the nonlinear and linearized steps differ, so each type is pinned by its
+// step match against an explicitly constructed integrator.
 TEST(StateEstimatorFactoryTest, BuildsFilterByType) {
     const rsse::State x0{0.0, 0.0, 0.5};
     const rsse::Control u{1.0, 0.5};  // omega != 0 distinguishes the models
@@ -33,6 +33,41 @@ TEST(StateEstimatorFactoryTest, BuildsFilterByType) {
 
     rsse::EstimatorConfig ekf_config;
     ekf_config.type = "ekf";
+    const auto ekf = rsse::create_state_estimator(ekf_config, x0,
+                                                  Eigen::Matrix2d::Zero());
+    rsse::RK4Integrator unicycle_rk4(std::make_unique<rsse::UnicycleKinematics>());
+    rsse::State expected = x0;
+    for (int k = 0; k < 10; ++k) {
+        ekf->predict(u, dt);
+        expected = unicycle_rk4.step(expected, u, dt);
+        EXPECT_TRUE(ekf->state().isApprox(expected, kTol));
+    }
+
+    rsse::EstimatorConfig kf_config;
+    kf_config.type = "kf";
+    const auto kf = rsse::create_state_estimator(kf_config, x0,
+                                                 Eigen::Matrix2d::Zero());
+    rsse::RK4Integrator linearized_rk4(
+        std::make_unique<rsse::LinearizedUnicycleKinematics>());
+    expected = x0;
+    for (int k = 0; k < 10; ++k) {
+        kf->predict(u, dt);
+        expected = linearized_rk4.step(expected, u, dt);
+        EXPECT_TRUE(kf->state().isApprox(expected, kTol));
+    }
+}
+
+// Explicit integrator "euler" restores the old fixed behavior: EKF predicts
+// with Euler over the unicycle kinematics; KF with Euler over the linearized
+// model (hand-computed first step pinned as well).
+TEST(StateEstimatorFactoryTest, BuildsFilterWithExplicitEulerIntegrator) {
+    const rsse::State x0{0.0, 0.0, 0.5};
+    const rsse::Control u{1.0, 0.5};  // omega != 0 distinguishes the models
+    const double dt = 0.01;
+
+    rsse::EstimatorConfig ekf_config;
+    ekf_config.type = "ekf";
+    ekf_config.integrator = "euler";
     const auto ekf = rsse::create_state_estimator(ekf_config, x0,
                                                   Eigen::Matrix2d::Zero());
     rsse::EulerIntegrator unicycle_euler(std::make_unique<rsse::UnicycleKinematics>());
@@ -45,6 +80,7 @@ TEST(StateEstimatorFactoryTest, BuildsFilterByType) {
 
     rsse::EstimatorConfig kf_config;
     kf_config.type = "kf";
+    kf_config.integrator = "euler";
     const auto kf = rsse::create_state_estimator(kf_config, x0,
                                                  Eigen::Matrix2d::Zero());
     // Hand-computed first step on the linearized model:
@@ -61,6 +97,48 @@ TEST(StateEstimatorFactoryTest, BuildsFilterByType) {
         expected = linearized_euler.step(expected, u, dt);
         EXPECT_TRUE(kf->state().isApprox(expected, kTol));
     }
+}
+
+// "ekf" + "exact" is an allowed combination: the filter predicts with the
+// closed-form unicycle arc (omega != 0, 10 steps).
+TEST(StateEstimatorFactoryTest, BuildsEkfWithExactIntegrator) {
+    const rsse::State x0{0.0, 0.0, 0.5};
+    const rsse::Control u{1.0, 0.5};  // omega != 0 distinguishes the arc
+    const double dt = 0.01;
+
+    rsse::EstimatorConfig config;
+    config.type = "ekf";
+    config.integrator = "exact";
+    const auto estimator = rsse::create_state_estimator(config, x0,
+                                                        Eigen::Matrix2d::Zero());
+    rsse::ExactIntegrator exact;
+    rsse::State expected = x0;
+    for (int k = 0; k < 10; ++k) {
+        estimator->predict(u, dt);
+        expected = exact.step(expected, u, dt);
+        EXPECT_TRUE(estimator->state().isApprox(expected, kTol));
+    }
+}
+
+// "kf" + "exact" throws std::invalid_argument at the factory (defense in
+// depth; the user-facing rejection is owned by config validation).
+TEST(StateEstimatorFactoryTest, KfWithExactIntegratorThrows) {
+    rsse::EstimatorConfig config;
+    config.type = "kf";
+    config.integrator = "exact";
+    EXPECT_THROW(rsse::create_state_estimator(config, rsse::State::Zero(),
+                                              Eigen::Matrix2d::Zero()),
+                 std::invalid_argument);
+}
+
+// An unknown integrator name throws std::invalid_argument (from
+// create_integrator).
+TEST(StateEstimatorFactoryTest, UnknownIntegratorThrows) {
+    rsse::EstimatorConfig config;
+    config.integrator = "midpoint";
+    EXPECT_THROW(rsse::create_state_estimator(config, rsse::State::Zero(),
+                                              Eigen::Matrix2d::Zero()),
+                 std::invalid_argument);
 }
 
 // The factory sets the initial covariance from p0_* (diag(p0^2)).
