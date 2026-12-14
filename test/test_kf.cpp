@@ -1,6 +1,6 @@
 #include "robot_simulator_state_estimation/config.hpp"
-#include "robot_simulator_state_estimation/extended_kalman_filter.hpp"
 #include "robot_simulator_state_estimation/integrator.hpp"
+#include "robot_simulator_state_estimation/kalman_filter.hpp"
 #include "robot_simulator_state_estimation/linear_kalman_filter.hpp"
 #include "robot_simulator_state_estimation/noise_model.hpp"
 #include "robot_simulator_state_estimation/state_estimator_factory.hpp"
@@ -174,9 +174,9 @@ TEST(LinearKalmanFilterTest, MatchesEKFWithSameIntegrator) {
     rsse::LinearKalmanFilter kf(x0, P0, q_density, R,
                                 std::make_unique<rsse::EulerIntegrator>(
                                     std::make_unique<rsse::UnicycleKinematics>()));
-    rsse::ExtendedKalmanFilter ekf(x0, P0, q_density, R,
-                                   std::make_unique<rsse::EulerIntegrator>(
-                                       std::make_unique<rsse::UnicycleKinematics>()));
+    rsse::KalmanFilter ekf(x0, P0, q_density, R,
+                           std::make_unique<rsse::EulerIntegrator>(
+                               std::make_unique<rsse::UnicycleKinematics>()));
     const rsse::Control u{1.0, 0.5};
     const rsse::Observation z{0.5, -0.1};
     for (int k = 0; k < 20; ++k) {
@@ -245,7 +245,7 @@ TEST(StateEstimatorFactoryTest, BuildsFilterByType) {
     config.type = "ekf";
     const auto ekf = rsse::create_state_estimator(config, rsse::State::Zero(),
                                                   Eigen::Matrix2d::Zero());
-    EXPECT_NE(dynamic_cast<const rsse::ExtendedKalmanFilter*>(ekf.get()), nullptr);
+    EXPECT_NE(dynamic_cast<const rsse::KalmanFilter*>(ekf.get()), nullptr);
     config.type = "kf";
     const auto kf = rsse::create_state_estimator(config, rsse::State::Zero(),
                                                  Eigen::Matrix2d::Zero());

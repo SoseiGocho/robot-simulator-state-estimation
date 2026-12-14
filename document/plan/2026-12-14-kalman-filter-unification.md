@@ -42,7 +42,7 @@
 - Consumes: `Integrator` / `EulerIntegrator`（`integrator.hpp`）、`UnicycleKinematics`（`kinematics.hpp`）、`StateEstimator`（`state_estimator.hpp`）、`detail::normalize_angle`（`angle.hpp`）、`State` / `Control` / `Observation`（`type.hpp`）
 - Produces: `class KalmanFilter final : public StateEstimator` — コンストラクタ `KalmanFilter(const State& initial_state, const Eigen::Matrix3d& initial_covariance, const Eigen::Matrix3d& process_noise_density, const Eigen::Matrix2d& observation_covariance, std::unique_ptr<Integrator> integrator = std::make_unique<EulerIntegrator>(std::make_unique<UnicycleKinematics>()))`。本体は現行 `ExtendedKalmanFilter` と同一。
 
-- [ ] **Step 1: 失敗するテストを書く**
+- [x] **Step 1: 失敗するテストを書く**
 
 `test/test_ekf.cpp` の9テストを `test/test_kalman_filter.cpp` へそのまま移行する:
 - スイート名 `ExtendedKalmanFilterTest` → `KalmanFilterTest`、クラス名 `ExtendedKalmanFilter` → `KalmanFilter`、include → `robot_simulator_state_estimation/kalman_filter.hpp`
@@ -53,24 +53,24 @@
 - `test/.gitignore`: `!/test_kalman_filter.cpp` を追加、`!/test_ekf.cpp` を削除
 - `include/robot_simulator_state_estimation/.gitignore`: `!/kalman_filter.hpp` を追加、`!/extended_kalman_filter.hpp` を削除
 
-- [ ] **Step 2: ビルドして RED を確認する**
+- [x] **Step 2: ビルドして RED を確認する**
 
 Run: `cmake --preset debug && cmake --build --preset debug --parallel --target test_kalman_filter`
 Expected: コンパイルエラー（`KalmanFilter` / `kalman_filter.hpp` 未定義）— valid な RED
 
-- [ ] **Step 3: リネームを実装する**
+- [x] **Step 3: リネームを実装する**
 
 1. `include/robot_simulator_state_estimation/kalman_filter.hpp` を作成: `ExtendedKalmanFilter` の本体をそのまま移設（インガード `ROBOT_SIMULATOR_STATE_ESTIMATION_KALMAN_FILTER_HPP`、クラス名 `KalmanFilter`、コメントはモデル非依存に書き直し — "EKF" と書かず「Integrator を注入可能なカルマンフィルタ（既定は Euler + ユニサイクル）」と表現する）。
 2. `state_estimator_factory.hpp`: include を `kalman_filter.hpp` へ変更。"ekf" 分岐を `KalmanFilter` へ差し替え、`std::make_unique<EulerIntegrator>(std::make_unique<UnicycleKinematics>())` を明示注入。「kf" 分岐（`LinearKalmanFilter`）は本タスクでは変更しない。ファクトリのコメントもモデル非依存の表現に更新する。
 3. `test/test_kf.cpp`: `MatchesEKFWithSameIntegrator` 内の `ExtendedKalmanFilter` 参照を `KalmanFilter` に差し替え（include も差し替え）。このテストは「同一注入下の KalmanFilter ≡ LinearKalmanFilter」の等価性証明として残し、Task 3 での削除の根拠とする。
 4. `extended_kalman_filter.hpp` と `test/test_ekf.cpp` を削除。
 
-- [ ] **Step 4: ビルドして GREEN を確認する**
+- [x] **Step 4: ビルドして GREEN を確認する**
 
 Run: `cmake --build --preset debug --parallel && ctest --preset debug`
 Expected: 全テスト PASS（`test_kf` の `MatchesEKFWithSameIntegrator` 含む）
 
-- [ ] **Step 5: ドキュメントを同期してコミットする**
+- [x] **Step 5: ドキュメントを同期してコミットする**
 
 `AGENTS.md` の `test/` テスト一覧: `test_ekf` → `test_kalman_filter`（`test_kf` は残る）。`README.md` のテスト一覧も同様に差し替え。
 

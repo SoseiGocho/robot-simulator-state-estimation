@@ -8,7 +8,7 @@
 !/test_eigen_smoke.cpp
 !/test_csv_writer.cpp
 !/test_config.cpp
-!/test_ekf.cpp
+!/test_kalman_filter.cpp
 !/test_experiment_runner.cpp
 !/test_kf.cpp
 !/test_integrator.cpp

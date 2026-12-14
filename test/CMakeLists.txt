@@ -133,19 +133,19 @@ add_test(
     COMMAND test_noisy_simulator
 )
 
-add_executable(test_ekf
-    test_ekf.cpp
+add_executable(test_kalman_filter
+    test_kalman_filter.cpp
 )
 
-target_link_libraries(test_ekf
+target_link_libraries(test_kalman_filter
     PRIVATE
         robot_simulator_state_estimation_lib
         GTest::gtest_main
 )
 
 add_test(
-    NAME test_ekf
-    COMMAND test_ekf
+    NAME test_kalman_filter
+    COMMAND test_kalman_filter
 )
 
 add_executable(test_kf

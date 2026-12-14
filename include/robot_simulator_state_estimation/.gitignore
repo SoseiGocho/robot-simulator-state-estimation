@@ -7,9 +7,9 @@
 !/config.hpp
 !/csv_writer.hpp
 !/experiment_runner.hpp
-!/extended_kalman_filter.hpp
 !/gps_sensor.hpp
 !/integrator.hpp
+!/kalman_filter.hpp
 !/kinematics.hpp
 !/linear_kalman_filter.hpp
 !/noise_model.hpp
