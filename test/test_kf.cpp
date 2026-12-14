@@ -71,6 +71,22 @@ TEST(LinearKalmanFilterTest, CovariancePropagation) {
     EXPECT_TRUE(kf.covariance().isApprox(expected, kTol));
 }
 
+// The default integrator is Euler over the linearized model: with omega != 0
+// the y-step carries the v*dt*theta term exactly as the hand-computed Euler
+// step (RK4 would differ by dt^2*v*omega/2), pinning the default integrator.
+TEST(LinearKalmanFilterTest, DefaultIntegratorIsEulerOnLinearizedModel) {
+    const rsse::State x0{0.0, 0.0, 0.5};
+    rsse::LinearKalmanFilter kf(x0, Eigen::Matrix3d::Identity(),
+                                Eigen::Matrix3d::Zero(), Eigen::Matrix2d::Zero());
+    const rsse::Control u{1.0, 0.5};  // omega != 0 distinguishes Euler from RK4
+    const double dt = 0.01;
+    // Hand-computed Euler step on the linearized model:
+    // derivative = (v, v*theta, omega) = (1, 0.5, 0.5);
+    // x1 = 0 + 1*0.01 = 0.01, y1 = 0 + 0.5*0.01 = 0.005, theta1 = 0.5 + 0.5*0.01 = 0.505.
+    kf.predict(u, dt);
+    EXPECT_TRUE(kf.state().isApprox(rsse::State{0.01, 0.005, 0.505}, kTol));
+}
+
 // Theta stays wrapped into [-pi, pi] even after many turning steps: the linear
 // model adds w*dt to theta without bound, so predict must wrap it.
 TEST(LinearKalmanFilterTest, ThetaStaysWrapped) {
