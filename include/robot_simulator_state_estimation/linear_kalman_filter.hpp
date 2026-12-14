@@ -2,37 +2,47 @@
 #define ROBOT_SIMULATOR_STATE_ESTIMATION_LINEAR_KALMAN_FILTER_HPP
 
 #include <Eigen/Dense>
+#include <memory>
 
 #include "robot_simulator_state_estimation/angle.hpp"
+#include "robot_simulator_state_estimation/integrator.hpp"
 #include "robot_simulator_state_estimation/state_estimator.hpp"
 #include "robot_simulator_state_estimation/type.hpp"
 
 namespace robot_simulator_state_estimation {
 
-// Linear Kalman Filter for the (x, y, theta) state. In contrast to the EKF,
-// prediction uses a fixed linear model around theta = 0: the state advances
-// with x_hat = F_lin x_hat + b and the covariance propagates with the same
-// F_lin, P = F_lin P F_lin^T + Q, where Q = diag(q^2 * dt) is rebuilt from
-// the process-noise spectral density on every predict call. Because the
-// linearization never moves with the estimate, the filter diverges from the
-// true nonlinear motion as theta grows; that model-mismatch effect is the
-// point of the comparison against the EKF. The update is the standard linear
-// Kalman update for the position observation model h(x) = (x, y), identical
-// to the EKF's.
+// Linear Kalman Filter for the (x, y, theta) state. Prediction advances the
+// state with the filter's Integrator `step` and propagates the covariance
+// with the Jacobian F from the same Integrator's `jacobian`, evaluated at
+// the pre-prediction estimate: P = F P F^T + Q, where Q = diag(q^2 * dt) is
+// rebuilt from the process-noise spectral density on every predict call. The
+// default Integrator is an Euler integrator over the fixed theta = 0
+// linearization of the unicycle model; because the linearization never moves
+// with the estimate, the filter diverges from the true nonlinear motion as
+// theta grows, just as with the previous hand-written linear model; that
+// model-mismatch effect is the point of the comparison against the EKF. The
+// update is the standard linear Kalman update for the position observation
+// model h(x) = (x, y), identical to the EKF's.
 class LinearKalmanFilter final : public StateEstimator {
 public:
     // All arguments are copied. `process_noise_density` holds the per-axis
     // noise spectral densities (q_x, q_y, q_theta) on its diagonal; only the
     // diagonal entries are used. `observation_covariance` is the
     // observation-noise covariance R; it may be zero for exact observations.
+    // Ownership of `integrator` is transferred to the filter; when omitted,
+    // an Euler integrator over the linearized unicycle kinematics is used.
     LinearKalmanFilter(const State& initial_state,
                        const Eigen::Matrix3d& initial_covariance,
                        const Eigen::Matrix3d& process_noise_density,
-                       const Eigen::Matrix2d& observation_covariance)
+                       const Eigen::Matrix2d& observation_covariance,
+                       std::unique_ptr<Integrator> integrator =
+                           std::make_unique<EulerIntegrator>(
+                               std::make_unique<LinearizedUnicycleKinematics>()))
         : x_(initial_state),
           P_(initial_covariance),
           q_density_(process_noise_density),
-          R_(observation_covariance) {}
+          R_(observation_covariance),
+          integrator_(std::move(integrator)) {}
 
     void predict(const Control& control, double dt) override {
         // Q = diag(q^2 * dt) from the spectral density.
@@ -42,18 +52,13 @@ public:
         Q(1, 1) = q_sq(1, 1) * dt;
         Q(2, 2) = q_sq(2, 2) * dt;
 
-        // Fixed linear model around theta = 0 (the motion-model Jacobian at
-        // theta = 0) with the affine control offset:
-        // F_lin = [1, 0, 0; 0, 1, v dt; 0, 0, 1], b = [v dt, 0, w dt].
-        const double v = control[0];
-        const double w = control[1];
-        Eigen::Matrix3d F_lin = Eigen::Matrix3d::Identity();
-        F_lin(1, 2) = v * dt;
-        const State b{v * dt, 0.0, w * dt};
-
-        x_ = F_lin * x_ + b;
-        x_[2] = detail::normalize_angle(x_[2]);  // keep the state canonical
-        P_ = F_lin * P_ * F_lin.transpose() + Q;
+        // Jacobian of the integrator's step at the pre-prediction estimate,
+        // then advance the state. Integrators do not wrap theta, so the
+        // heading is wrapped explicitly after the step.
+        const Eigen::Matrix3d F = integrator_->jacobian(x_, control, dt);
+        x_ = integrator_->step(x_, control, dt);
+        x_[2] = detail::normalize_angle(x_[2]);
+        P_ = F * P_ * F.transpose() + Q;
     }
 
     void update(const Observation& observation) override {
@@ -86,6 +91,7 @@ private:
     Eigen::Matrix3d P_;
     Eigen::Matrix3d q_density_;  // spectral density (diagonal)
     Eigen::Matrix2d R_;
+    std::unique_ptr<Integrator> integrator_;
 };
 
 }  // namespace robot_simulator_state_estimation

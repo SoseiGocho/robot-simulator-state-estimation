@@ -7,6 +7,7 @@
 #include "robot_simulator_state_estimation/type.hpp"
 
 #include <cmath>
+#include <memory>
 #include <stdexcept>
 
 #include <gtest/gtest.h>
@@ -118,6 +119,58 @@ TEST(LinearKalmanFilterTest, DivergesFromNonlinearButStaysFinite) {
     EXPECT_GT(final_gap, gap_when_theta_large);  // divergence keeps growing
     EXPECT_GT(final_gap, 1.0);                   // clearly separated by t = 10 s
     EXPECT_TRUE(kf.covariance().allFinite());
+}
+
+// The KF uses the Integrator injected via the constructor (here Euler over the
+// nonlinear unicycle kinematics instead of the default linearized model): with
+// omega != 0 the nonlinear step differs from the linearized one, so this guards
+// the injection path.
+TEST(LinearKalmanFilterTest, PredictMatchesInjectedUnicycleEuler) {
+    const rsse::State x0{0.0, 0.0, 0.0};
+    rsse::LinearKalmanFilter kf(x0, Eigen::Matrix3d::Identity(),
+                                Eigen::Matrix3d::Zero(), Eigen::Matrix2d::Zero(),
+                                std::make_unique<rsse::EulerIntegrator>(
+                                    std::make_unique<rsse::UnicycleKinematics>()));
+    rsse::EulerIntegrator euler(std::make_unique<rsse::UnicycleKinematics>());
+    const rsse::Control u{1.0, 0.5};  // omega != 0 distinguishes nonlinear from linearized
+    rsse::State expected = x0;
+    for (int k = 0; k < 50; ++k) {
+        kf.predict(u, 0.01);
+        expected = euler.step(expected, u, 0.01);
+        EXPECT_TRUE(kf.state().isApprox(expected, kTol));
+    }
+}
+
+// With the same Integrator injected, the KF and the EKF run identical predict
+// and update code: the two filters differ only in their default Kinematics.
+TEST(LinearKalmanFilterTest, MatchesEKFWithSameIntegrator) {
+    const rsse::State x0{0.3, -0.2, 0.4};
+    Eigen::Matrix3d P0;
+    P0 << 4.0, 1.0, 0.0,
+          1.0, 2.0, 0.5,
+          0.0, 0.5, 3.0;
+    Eigen::Matrix3d q_density = Eigen::Matrix3d::Zero();
+    q_density(0, 0) = 0.1;
+    q_density(1, 1) = 0.2;
+    q_density(2, 2) = 0.3;
+    Eigen::Matrix2d R;
+    R << 0.25, 0.0, 0.0, 0.25;
+    rsse::LinearKalmanFilter kf(x0, P0, q_density, R,
+                                std::make_unique<rsse::EulerIntegrator>(
+                                    std::make_unique<rsse::UnicycleKinematics>()));
+    rsse::ExtendedKalmanFilter ekf(x0, P0, q_density, R,
+                                   std::make_unique<rsse::EulerIntegrator>(
+                                       std::make_unique<rsse::UnicycleKinematics>()));
+    const rsse::Control u{1.0, 0.5};
+    const rsse::Observation z{0.5, -0.1};
+    for (int k = 0; k < 20; ++k) {
+        kf.predict(u, 0.01);
+        ekf.predict(u, 0.01);
+        kf.update(z);
+        ekf.update(z);
+    }
+    EXPECT_TRUE(kf.state().isApprox(ekf.state(), kTol));
+    EXPECT_TRUE(kf.covariance().isApprox(ekf.covariance(), kTol));
 }
 
 // Update with an exact observation and R = 0 leaves the state unchanged and
