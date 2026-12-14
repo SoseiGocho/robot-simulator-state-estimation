@@ -4,6 +4,8 @@
 #include <Eigen/Dense>
 #include <cmath>
 #include <memory>
+#include <stdexcept>
+#include <string>
 
 #include "robot_simulator_state_estimation/kinematics.hpp"
 #include "robot_simulator_state_estimation/type.hpp"
@@ -148,6 +150,24 @@ private:
         return std::sin(z) / z;
     }
 };
+
+// Builds the integrator selected by `name` ("euler" / "rk4" / "exact").
+// "euler" and "rk4" wrap the given kinematics; "exact" ignores and discards
+// it (ExactIntegrator is unicycle-only and needs no Kinematics). An unknown
+// name throws std::invalid_argument.
+inline std::unique_ptr<Integrator> create_integrator(const std::string& name, std::unique_ptr<Kinematics> kinematics) {
+    if (name == "euler") {
+        return std::make_unique<EulerIntegrator>(std::move(kinematics));
+    }
+    if (name == "rk4") {
+        return std::make_unique<RK4Integrator>(std::move(kinematics));
+    }
+    if (name == "exact") {
+        // kinematics is intentionally unused and discarded.
+        return std::make_unique<ExactIntegrator>();
+    }
+    throw std::invalid_argument("create_integrator: unknown integrator '" + name + "'");
+}
 
 }
 
