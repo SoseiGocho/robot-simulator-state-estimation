@@ -169,7 +169,7 @@ CSV で出力した軌跡を Python で可視化できます。詳細は [`scrip
 | `include/` | パブリックヘッダ（ライブラリと実行ファイルの双方が依存） |
 | `library/` | `robot_simulator_state_estimation_lib`（コア実装） |
 | `source/` | CLI 実行ファイル `robot_simulator_state_estimation`（`main.cpp`） |
-| `test/` | テスト（Google Test）：`test_eigen_smoke`、`test_csv_writer`、`test_config`、`test_simulator`、`test_gps_sensor`、`test_noise_model`、`test_observation_schedule`、`test_process_noise`、`test_noisy_simulator`、`test_ekf`、`test_kf` |
+| `test/` | テスト（Google Test）：`test_eigen_smoke`、`test_csv_writer`、`test_config`、`test_simulator`、`test_gps_sensor`、`test_noise_model`、`test_observation_schedule`、`test_process_noise`、`test_noisy_simulator`、`test_kalman_filter`、`test_state_estimator_factory`、`test_experiment_runner`、`test_kinematics`、`test_integrator` |
 | `script/` | 補助スクリプト（軌跡プロット、実験タスクランナー） |
 | `third_party/` | Eigen3、nlohmann/json、GoogleTest（git submodule） |
 

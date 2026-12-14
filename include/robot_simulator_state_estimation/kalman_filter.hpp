@@ -1,5 +1,5 @@
-#ifndef ROBOT_SIMULATOR_STATE_ESTIMATION_EXTENDED_KALMAN_FILTER_HPP
-#define ROBOT_SIMULATOR_STATE_ESTIMATION_EXTENDED_KALMAN_FILTER_HPP
+#ifndef ROBOT_SIMULATOR_STATE_ESTIMATION_KALMAN_FILTER_HPP
+#define ROBOT_SIMULATOR_STATE_ESTIMATION_KALMAN_FILTER_HPP
 
 #include <Eigen/Dense>
 #include <memory>
@@ -11,14 +11,15 @@
 
 namespace robot_simulator_state_estimation {
 
-// Extended Kalman Filter for the (x, y, theta) state. Prediction advances the
-// state with the EKF's Integrator (default Euler) and propagates the covariance
-// with the Jacobian F from the Integrator's jacobian, evaluated at the
-// pre-prediction estimate: P = F P F^T + Q, where Q = diag(q^2 * dt) is
-// rebuilt from the process-noise spectral density on every predict call. The
-// update is the standard linear Kalman update for the position observation
-// model h(x) = (x, y).
-class ExtendedKalmanFilter final : public StateEstimator {
+// Kalman filter for the (x, y, theta) state with an injectable Integrator
+// (default: Euler over the unicycle kinematics). Prediction advances the
+// state with the filter's Integrator and propagates the covariance with the
+// Jacobian F from the Integrator's jacobian, evaluated at the pre-prediction
+// estimate: P = F P F^T + Q, where Q = diag(q^2 * dt) is rebuilt from the
+// process-noise spectral density on every predict call. The update is the
+// standard linear Kalman update for the position observation model
+// h(x) = (x, y).
+class KalmanFilter final : public StateEstimator {
 public:
     // `initial_state`, `initial_covariance`, `process_noise_density` and
     // `observation_covariance` are copied. `process_noise_density` holds the
@@ -27,13 +28,13 @@ public:
     // observation-noise covariance R; it may be zero for exact observations.
     // Ownership of `integrator` is transferred to the filter; when omitted,
     // an Euler integrator over the unicycle kinematics is used.
-    ExtendedKalmanFilter(const State& initial_state,
-                         const Eigen::Matrix3d& initial_covariance,
-                         const Eigen::Matrix3d& process_noise_density,
-                         const Eigen::Matrix2d& observation_covariance,
-                         std::unique_ptr<Integrator> integrator =
-                             std::make_unique<EulerIntegrator>(
-                                 std::make_unique<UnicycleKinematics>()))
+    KalmanFilter(const State& initial_state,
+                 const Eigen::Matrix3d& initial_covariance,
+                 const Eigen::Matrix3d& process_noise_density,
+                 const Eigen::Matrix2d& observation_covariance,
+                 std::unique_ptr<Integrator> integrator =
+                     std::make_unique<EulerIntegrator>(
+                         std::make_unique<UnicycleKinematics>()))
         : x_(initial_state),
           P_(initial_covariance),
           q_density_(process_noise_density),

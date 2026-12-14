@@ -6,8 +6,9 @@
 #include <string>
 
 #include "robot_simulator_state_estimation/config.hpp"
-#include "robot_simulator_state_estimation/extended_kalman_filter.hpp"
-#include "robot_simulator_state_estimation/linear_kalman_filter.hpp"
+#include "robot_simulator_state_estimation/integrator.hpp"
+#include "robot_simulator_state_estimation/kalman_filter.hpp"
+#include "robot_simulator_state_estimation/kinematics.hpp"
 #include "robot_simulator_state_estimation/noise_model.hpp"
 #include "robot_simulator_state_estimation/state_estimator.hpp"
 
@@ -17,7 +18,10 @@ namespace robot_simulator_state_estimation {
 // validated upstream by validate_experiment_config). The factory derives the
 // filter's initial covariance P0 = diag(p0^2) and process-noise spectral
 // density q_density = diag(q_x, q_y, q_theta) from the config; Q = diag(q^2
-// * dt) is rebuilt inside the filter on every predict call.
+// * dt) is rebuilt inside the filter on every predict call. Both types
+// construct a KalmanFilter with an explicit integrator: "ekf" uses Euler over
+// the unicycle kinematics, "kf" uses Euler over the fixed theta = 0
+// linearization of the unicycle model.
 // `observation_covariance` is the observation-noise covariance R already
 // derived by the caller (explicit r_x / r_y settings, else the GPS noise
 // model's covariance, else zero); it is passed through unchanged.
@@ -36,12 +40,16 @@ inline std::unique_ptr<StateEstimator> create_state_estimator(
     P0(2, 2) = config.p0_theta * config.p0_theta;
 
     if (config.type == "ekf") {
-        return std::make_unique<ExtendedKalmanFilter>(initial_state, P0, q_density,
-                                                      observation_covariance);
+        return std::make_unique<KalmanFilter>(
+            initial_state, P0, q_density, observation_covariance,
+            std::make_unique<EulerIntegrator>(
+                std::make_unique<UnicycleKinematics>()));
     }
     if (config.type == "kf") {
-        return std::make_unique<LinearKalmanFilter>(initial_state, P0, q_density,
-                                                    observation_covariance);
+        return std::make_unique<KalmanFilter>(
+            initial_state, P0, q_density, observation_covariance,
+            std::make_unique<EulerIntegrator>(
+                std::make_unique<LinearizedUnicycleKinematics>()));
     }
     throw std::invalid_argument("create_state_estimator: unknown estimator type '" +
                                 config.type + "'");
