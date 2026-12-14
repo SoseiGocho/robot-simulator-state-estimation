@@ -41,3 +41,23 @@ TEST(UnicycleKinematicsTest, JacobianAtHalfPiTheta) {
     expected(0, 2) = -2.0;  // -v sin(pi/2) = -2
     EXPECT_TRUE(k.jacobian(rsse::State{0.0, 0.0, kPi / 2}, rsse::Control{2.0, 0.5}).isApprox(expected, 1e-12));
 }
+
+// LinearizedUnicycleKinematics: derivative = J(0)*x + f(0, u) = (v, v*theta, w).
+TEST(LinearizedUnicycleKinematicsTest, DerivativeIsAffineLinearization) {
+    rsse::LinearizedUnicycleKinematics k;
+    // x = (1, 2, 0.7), u = (v=2, w=0.5): derivative = (2, 2*0.7, 0.5) = (2, 1.4, 0.5).
+    EXPECT_TRUE(k.derivative(rsse::State{1.0, 2.0, 0.7}, rsse::Control{2.0, 0.5})
+                    .isApprox(rsse::State{2.0, 1.4, 0.5}, 1e-12));
+}
+
+// jacobian is the constant J(0) = [0,0,0; 0,0,v; 0,0,0]: it depends on v but
+// not on the state (in particular, evaluated at theta = 0.7 it equals the
+// theta = 0 value), which is what keeps the KF's linearization fixed.
+TEST(LinearizedUnicycleKinematicsTest, JacobianIsConstantInState) {
+    rsse::LinearizedUnicycleKinematics k;
+    Eigen::Matrix3d expected = Eigen::Matrix3d::Zero();
+    expected(1, 2) = 2.0;  // v = 2
+    const rsse::Control u{2.0, 0.5};
+    EXPECT_TRUE(k.jacobian(rsse::State{1.0, 2.0, 0.7}, u).isApprox(expected, 1e-12));
+    EXPECT_TRUE(k.jacobian(rsse::State::Zero(), u).isApprox(expected, 1e-12));
+}

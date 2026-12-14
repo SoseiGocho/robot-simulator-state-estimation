@@ -49,6 +49,31 @@ public:
     }
 };
 
+// Fixed linearization of UnicycleKinematics around theta = 0:
+//   dx/dt = J(0) * x + f(0, u) = (v, v*theta, omega).
+// The linearization does not move with the estimate: a filter built on this
+// kinematics diverges from the true nonlinear motion as theta grows.
+// `derivative` is the affine map (v, v*theta, omega); `jacobian` is the
+// constant J(0) with J(0)(1, 2) = v, independent of the state.
+class LinearizedUnicycleKinematics final : public Kinematics {
+public:
+    // J(0)*x + f(0, u) = (v, v*theta, omega).
+    State derivative(const State& state, const Control& control) const override {
+        const double v = control[0];
+        const double w = control[1];
+        return State{v, v * state[2], w};
+    }
+
+    // Constant J(0): only the third column is nonzero, J(0)(1, 2) = v.
+    // Independent of the state (in particular of theta).
+    Eigen::Matrix3d jacobian(const State& state, const Control& control) const override {
+        const double v = control[0];
+        Eigen::Matrix3d j = Eigen::Matrix3d::Zero();
+        j(1, 2) = v;
+        return j;
+    }
+};
+
 }
 
 #endif
