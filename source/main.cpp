@@ -76,6 +76,10 @@ void print_usage(const char* prog) {
         << "                       write estimate CSV output (default csv)\n"
         << "  --estimator-output <path>\n"
         << "                       estimate CSV path      (default estimate.csv)\n"
+        << "  --simulator-integrator <euler|rk4|exact>\n"
+        << "                        true-trajectory integrator (default exact)\n"
+        << "  --estimator-integrator <euler|rk4|exact>\n"
+        << "                        filter integrator         (default rk4)\n"
         << "  -h, --help           show this help\n"
         << "\nCommand-line options override values loaded from --config.\n";
 }
@@ -120,6 +124,8 @@ int main(int argc, char** argv) {
     std::optional<double> opt_estimator_p0_theta;
     std::optional<bool> opt_estimator_out_csv;
     std::optional<std::string> opt_estimator_output_path;
+    std::optional<std::string> opt_simulator_integrator;
+    std::optional<std::string> opt_estimator_integrator;
     int parse_error = 0;
 
     for (int i = 1; i < argc; ++i) {
@@ -347,6 +353,24 @@ int main(int argc, char** argv) {
             } else {
                 opt_estimator_output_path = argv[++i];
             }
+        } else if (arg == "--simulator-integrator") {
+            if (i + 1 >= argc) {
+                std::cerr << "Error: missing value for --simulator-integrator\n";
+                ++parse_error;
+            } else {
+                // The value is not validated here; validate_experiment_config
+                // checks simulation.integrator after the overrides are merged.
+                opt_simulator_integrator = argv[++i];
+            }
+        } else if (arg == "--estimator-integrator") {
+            if (i + 1 >= argc) {
+                std::cerr << "Error: missing value for --estimator-integrator\n";
+                ++parse_error;
+            } else {
+                // The value is not validated here; validate_experiment_config
+                // checks estimator.integrator after the overrides are merged.
+                opt_estimator_integrator = argv[++i];
+            }
         } else if (arg == "-h" || arg == "--help") {
             print_usage(argv[0]);
             return 0;
@@ -478,6 +502,12 @@ int main(int argc, char** argv) {
     }
     if (opt_estimator_output_path) {
         config.estimator.output.path = *opt_estimator_output_path;
+    }
+    if (opt_simulator_integrator) {
+        config.simulation.integrator = *opt_simulator_integrator;
+    }
+    if (opt_estimator_integrator) {
+        config.estimator.integrator = *opt_estimator_integrator;
     }
 
     {
