@@ -118,7 +118,7 @@ bool parse_simulator(const json& sim, ExperimentConfig& config, std::string& err
         return false;
     }
     static const std::vector<std::string> allowed = {
-        "v", "w", "dt", "duration", "seed", "initial_state"};
+        "v", "w", "dt", "duration", "seed", "integrator", "initial_state"};
     if (!reject_unknown_keys(sim, allowed, error)) {
         return false;
     }
@@ -136,6 +136,9 @@ bool parse_simulator(const json& sim, ExperimentConfig& config, std::string& err
     }
     if (!read_optional_uint(sim, "seed", config.simulation.seed,
                             std::numeric_limits<std::uint32_t>::max(), error)) {
+        return false;
+    }
+    if (!read_optional_string(sim, "integrator", config.simulation.integrator, error)) {
         return false;
     }
 
@@ -354,18 +357,19 @@ bool parse_sensors(const json& sensors, ExperimentConfig& config, std::string& e
     return true;
 }
 
-// Parse the estimator section: "enabled", "type", "q_x", "q_y", "q_theta",
-// "r_x", "r_y", "p0_x", "p0_y", "p0_theta", "output". The q_* values are
-// continuous-time noise spectral densities; the values themselves are
-// validated by validate_experiment_config. r_x / r_y are optional and stored
-// as std::optional, so "unset" stays distinguishable from "set to 0"; when
-// unset, R is derived from the GPS noise model at runtime. The nested output
-// section reuses parse_output_object.
+// Parse the estimator section: "enabled", "type", "integrator", "q_x",
+// "q_y", "q_theta", "r_x", "r_y", "p0_x", "p0_y", "p0_theta", "output".
+// The q_* values are continuous-time noise spectral densities; the values
+// themselves are validated by validate_experiment_config. r_x / r_y are
+// optional and stored as std::optional, so "unset" stays distinguishable
+// from "set to 0"; when unset, R is derived from the GPS noise model at
+// runtime. The nested output section reuses parse_output_object.
 bool parse_estimator(const json& est, EstimatorConfig& config, std::string& error) {
     if (!require_object(est, "'estimator'", error)) {
         return false;
     }
-    static const std::vector<std::string> allowed = {"enabled", "type", "q_x", "q_y", "q_theta",
+    static const std::vector<std::string> allowed = {"enabled", "type", "integrator",
+                                                     "q_x", "q_y", "q_theta",
                                                      "r_x", "r_y",
                                                      "p0_x", "p0_y", "p0_theta", "output"};
     if (!reject_unknown_keys(est, allowed, error)) {
@@ -375,6 +379,9 @@ bool parse_estimator(const json& est, EstimatorConfig& config, std::string& erro
         return false;
     }
     if (!read_optional_string(est, "type", config.type, error)) {
+        return false;
+    }
+    if (!read_optional_string(est, "integrator", config.integrator, error)) {
         return false;
     }
     if (!read_optional_number(est, "q_x", config.q_x, error)) {
@@ -510,6 +517,11 @@ bool validate_experiment_config(const ExperimentConfig& config, std::string& err
         error = "simulator.duration must be positive";
         return false;
     }
+    if (config.simulation.integrator != "euler" && config.simulation.integrator != "rk4" &&
+        config.simulation.integrator != "exact") {
+        error = "simulator.integrator must be 'euler', 'rk4' or 'exact'";
+        return false;
+    }
 
     // Process noise settings.
     const ProcessNoiseConfig& pn = config.process_noise;
@@ -530,6 +542,15 @@ bool validate_experiment_config(const ExperimentConfig& config, std::string& err
     const EstimatorConfig& est = config.estimator;
     if (est.type != "ekf" && est.type != "kf") {
         error = "estimator.type must be 'ekf' or 'kf'";
+        return false;
+    }
+    if (est.integrator != "euler" && est.integrator != "rk4" && est.integrator != "exact") {
+        error = "estimator.integrator must be 'euler', 'rk4' or 'exact'";
+        return false;
+    }
+    if (est.type == "kf" && est.integrator == "exact") {
+        error = "estimator.integrator 'exact' is incompatible with estimator.type 'kf': "
+                "the exact unicycle solution has no theta = 0 linearization";
         return false;
     }
     if (!std::isfinite(est.q_x) || !(est.q_x >= 0.0)) {
