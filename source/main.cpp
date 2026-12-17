@@ -77,9 +77,9 @@ void print_usage(const char* prog) {
         << "  --estimator-output <path>\n"
         << "                       estimate CSV path      (default estimate.csv)\n"
         << "  --simulator-integrator <euler|rk4|exact>\n"
-        << "                        true-trajectory integrator (default exact)\n"
+        << "                       true-trajectory integrator (default exact)\n"
         << "  --estimator-integrator <euler|rk4|exact>\n"
-        << "                        filter integrator         (default rk4)\n"
+        << "                       filter integrator         (default rk4)\n"
         << "  -h, --help           show this help\n"
         << "\nCommand-line options override values loaded from --config.\n";
 }

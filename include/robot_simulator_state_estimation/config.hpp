@@ -76,7 +76,7 @@ struct ExperimentConfig {
 //     "dt": 0.01,             // time step [s]
 //     "duration": 10.0,       // simulation time [s]
 //     "seed": 42,             // random seed (integer in [0, 4294967295])
-//     "integrator": "exact",   // true-trajectory integrator: "euler", "rk4" or "exact"
+//     "integrator": "exact",  // true-trajectory integrator: "euler", "rk4" or "exact"
 //     "initial_state": {"x": 0.0, "y": 0.0, "theta": 0.0}
 //   },
 //   "output": {
@@ -110,7 +110,7 @@ struct ExperimentConfig {
 //   "estimator": {
 //     "enabled": false,   // run the state estimator alongside the simulation
 //     "type": "ekf",      // estimator selection: "ekf" or "kf"
-//     "integrator": "rk4",     // filter integrator: "euler", "rk4" or "exact" ("exact" is rejected with type "kf")
+//     "integrator": "rk4",  // filter integrator: "euler", "rk4" or "exact" ("exact" is rejected with type "kf")
 //     // q_* are continuous-time noise spectral densities: the filter builds
 //     // Q = diag(q^2 * dt) on every predict call (must be >= 0).
 //     "q_x": 0.1,         // filter process noise spectral density for x [m/sqrt(s)]
