@@ -709,6 +709,8 @@ TEST(ExperimentConfigTest, IntegratorUnknownKeyAndTypeRejected) {
     EXPECT_FALSE(rsse::parse_experiment_config_json(
                      R"({"simulator": {"integrators": "euler"}})", config, error));
     EXPECT_FALSE(rsse::parse_experiment_config_json(
+                     R"({"simulator": {"integrator": 42}})", config, error));
+    EXPECT_FALSE(rsse::parse_experiment_config_json(
                      R"({"estimator": {"integrator": 42}})", config, error));
 }
 
