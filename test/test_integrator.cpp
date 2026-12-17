@@ -3,6 +3,7 @@
 #include "robot_simulator_state_estimation/type.hpp"
 #include <cmath>
 #include <memory>
+#include <stdexcept>
 #include <gtest/gtest.h>
 namespace rsse = robot_simulator_state_estimation;
 namespace { constexpr double kPi = 3.14159265358979323846; }
@@ -104,4 +105,58 @@ TEST(RK4IntegratorTest, JacobianMatchesFiniteDifference) {
         numeric.col(j) = (rk4.step(sp, u, dt) - rk4.step(sm, u, dt)) / (2.0 * h);
     }
     EXPECT_TRUE(analytic.isApprox(numeric, 1e-5));
+}
+
+// --- create_integrator ---
+
+// Each name builds the matching integrator; with omega != 0 the schemes
+// differ, so each is pinned by a step match over several steps.
+TEST(CreateIntegratorTest, BuildsIntegratorByName) {
+    const rsse::State x0{0.0, 0.0, 0.5};
+    const rsse::Control u{1.0, 0.5};
+    const double dt = 0.01;
+
+    {  // "euler" wraps the given kinematics
+        auto integrator = rsse::create_integrator(
+            "euler", std::make_unique<rsse::UnicycleKinematics>());
+        rsse::EulerIntegrator expected(std::make_unique<rsse::UnicycleKinematics>());
+        rsse::State state = x0;
+        rsse::State expected_state = x0;
+        for (int k = 0; k < 10; ++k) {
+            state = integrator->step(state, u, dt);
+            expected_state = expected.step(expected_state, u, dt);
+            EXPECT_TRUE(state.isApprox(expected_state, 1e-12));
+        }
+    }
+    {  // "rk4" wraps the given kinematics
+        auto integrator = rsse::create_integrator(
+            "rk4", std::make_unique<rsse::UnicycleKinematics>());
+        rsse::RK4Integrator expected(std::make_unique<rsse::UnicycleKinematics>());
+        rsse::State state = x0;
+        rsse::State expected_state = x0;
+        for (int k = 0; k < 10; ++k) {
+            state = integrator->step(state, u, dt);
+            expected_state = expected.step(expected_state, u, dt);
+            EXPECT_TRUE(state.isApprox(expected_state, 1e-12));
+        }
+    }
+    {  // "exact" ignores the kinematics argument (unicycle-only closed form)
+        auto integrator = rsse::create_integrator(
+            "exact", std::make_unique<rsse::UnicycleKinematics>());
+        rsse::ExactIntegrator expected;
+        rsse::State state = x0;
+        rsse::State expected_state = x0;
+        for (int k = 0; k < 10; ++k) {
+            state = integrator->step(state, u, dt);
+            expected_state = expected.step(expected_state, u, dt);
+            EXPECT_TRUE(state.isApprox(expected_state, 1e-12));
+        }
+    }
+}
+
+// An unknown name throws std::invalid_argument.
+TEST(CreateIntegratorTest, UnknownNameThrows) {
+    EXPECT_THROW(rsse::create_integrator(
+                     "midpoint", std::make_unique<rsse::UnicycleKinematics>()),
+                 std::invalid_argument);
 }

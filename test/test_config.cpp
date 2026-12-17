@@ -679,3 +679,71 @@ TEST(ExperimentConfigTest, EstimatorValidation) {
     EXPECT_TRUE(rsse::validate_experiment_config(config, error)) << error;
     config.estimator.r_y = std::nullopt;
 }
+
+// Integrator defaults: simulator "exact", estimator "rk4".
+TEST(ExperimentConfigTest, IntegratorDefaults) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    ASSERT_TRUE(rsse::parse_experiment_config_json("{}", config, error)) << error;
+    EXPECT_EQ(config.simulation.integrator, "exact");
+    EXPECT_EQ(config.estimator.integrator, "rk4");
+}
+
+// The integrator key is parsed in both sections.
+TEST(ExperimentConfigTest, IntegratorParsed) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    ASSERT_TRUE(rsse::parse_experiment_config_json(
+                    R"({"simulator": {"integrator": "euler"},
+                       "estimator": {"integrator": "exact"}})",
+                    config, error))
+        << error;
+    EXPECT_EQ(config.simulation.integrator, "euler");
+    EXPECT_EQ(config.estimator.integrator, "exact");
+}
+
+// Unknown keys and wrong types around the integrator fields are rejected.
+TEST(ExperimentConfigTest, IntegratorUnknownKeyAndTypeRejected) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    EXPECT_FALSE(rsse::parse_experiment_config_json(
+                     R"({"simulator": {"integrators": "euler"}})", config, error));
+    EXPECT_FALSE(rsse::parse_experiment_config_json(
+                     R"({"simulator": {"integrator": 42}})", config, error));
+    EXPECT_FALSE(rsse::parse_experiment_config_json(
+                     R"({"estimator": {"integrator": 42}})", config, error));
+}
+
+// Validation: values must be euler/rk4/exact; kf+exact is rejected;
+// ekf+exact and kf+euler/rk4 are accepted.
+TEST(ExperimentConfigTest, IntegratorValidation) {
+    rsse::ExperimentConfig config;
+    std::string error;
+
+    config.simulation.integrator = "midpoint";
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    EXPECT_NE(error.find("simulator.integrator"), std::string::npos) << error;
+    config.simulation.integrator = "exact";
+
+    config.estimator.integrator = "midpoint";
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    EXPECT_NE(error.find("estimator.integrator"), std::string::npos) << error;
+    config.estimator.integrator = "rk4";
+
+    // kf + exact is rejected: ExactIntegrator is unicycle-only and has no
+    // theta = 0 linearization.
+    config.estimator.type = "kf";
+    config.estimator.integrator = "exact";
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    EXPECT_NE(error.find("estimator.integrator"), std::string::npos) << error;
+
+    // ekf + exact is allowed (deliberate precision-degradation experiment).
+    config.estimator.type = "ekf";
+    EXPECT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+    // kf + euler / rk4 are allowed.
+    config.estimator.type = "kf";
+    config.estimator.integrator = "euler";
+    EXPECT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+    config.estimator.integrator = "rk4";
+    EXPECT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+}

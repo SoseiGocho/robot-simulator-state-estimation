@@ -19,6 +19,10 @@ struct SimulationConfig {
     double dt = 0.01;
     double duration = 10.0;
     std::uint32_t seed = 42;
+    // Integrator selection for the true trajectory: "euler", "rk4" or
+    // "exact". Consumed by the experiment runner, which builds the
+    // Integrator object; Simulator itself takes an injected object.
+    std::string integrator = "exact";
 };
 
 // Observation-noise settings for a sensor. `types` lists the noise

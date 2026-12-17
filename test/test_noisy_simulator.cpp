@@ -1,3 +1,5 @@
+#include "robot_simulator_state_estimation/integrator.hpp"
+#include "robot_simulator_state_estimation/kinematics.hpp"
 #include "robot_simulator_state_estimation/noisy_simulator.hpp"
 #include "robot_simulator_state_estimation/process_noise.hpp"
 #include "robot_simulator_state_estimation/simulator.hpp"
@@ -107,4 +109,29 @@ TEST(NoisySimulatorTest, ZeroSigmasStayDeterministic) {
     std::normal_distribution<double> dist_b(0.0, 1.0);
     std::mt19937 fresh(42);
     EXPECT_DOUBLE_EQ(dist_a(rng), dist_b(fresh));
+}
+
+// An injected integrator drives the trajectory: with a null process-noise
+// model the result matches a Simulator stepped with the same integrator, and
+// (omega != 0, large dt) differs from the default Exact trajectory, proving
+// the injection took effect.
+TEST(NoisySimulatorTest, InjectedIntegratorDrivesTrajectory) {
+    rsse::SimulationConfig cfg;
+    cfg.dt = 0.5;
+    std::mt19937 rng(42);  // unused with null process noise; required by ctor
+    rsse::NoisySimulator noisy(cfg, rsse::State::Zero(), nullptr, rng,
+                               std::make_unique<rsse::EulerIntegrator>(
+                                   std::make_unique<rsse::UnicycleKinematics>()));
+    rsse::Simulator euler_ref(cfg, rsse::State::Zero(),
+                              std::make_unique<rsse::EulerIntegrator>(
+                                  std::make_unique<rsse::UnicycleKinematics>()));
+    rsse::Simulator exact_ref(cfg);  // default Exact for the contrast
+    const rsse::Control u{1.0, 0.2};
+    for (int k = 0; k < 10; ++k) {
+        noisy.step(u);
+        euler_ref.step(u);
+        exact_ref.step(u);
+        EXPECT_TRUE(noisy.state().isApprox(euler_ref.state(), kTol));
+        EXPECT_FALSE(noisy.state().isApprox(exact_ref.state(), kTol));  // != Exact
+    }
 }

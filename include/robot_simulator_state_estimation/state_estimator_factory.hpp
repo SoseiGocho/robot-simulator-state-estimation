@@ -19,13 +19,17 @@ namespace robot_simulator_state_estimation {
 // filter's initial covariance P0 = diag(p0^2) and process-noise spectral
 // density q_density = diag(q_x, q_y, q_theta) from the config; Q = diag(q^2
 // * dt) is rebuilt inside the filter on every predict call. Both types
-// construct a KalmanFilter with an explicit integrator: "ekf" uses Euler over
-// the unicycle kinematics, "kf" uses Euler over the fixed theta = 0
-// linearization of the unicycle model.
+// construct a KalmanFilter with an explicit integrator built by
+// create_integrator from `config.integrator` (default "rk4"): "ekf" wraps the
+// unicycle kinematics, "kf" wraps the fixed theta = 0 linearization of the
+// unicycle model. The combination "kf" + "exact" is rejected upstream by
+// config validation; the factory guards it here as well because
+// ExperimentRunner can be constructed directly from C++ without validation.
 // `observation_covariance` is the observation-noise covariance R already
 // derived by the caller (explicit r_x / r_y settings, else the GPS noise
 // model's covariance, else zero); it is passed through unchanged.
-// Throws std::invalid_argument for an unknown type.
+// Throws std::invalid_argument for an unknown type, an unknown integrator
+// name, or "kf" + "exact".
 inline std::unique_ptr<StateEstimator> create_state_estimator(
     const EstimatorConfig& config,
     const State& initial_state,
@@ -42,14 +46,19 @@ inline std::unique_ptr<StateEstimator> create_state_estimator(
     if (config.type == "ekf") {
         return std::make_unique<KalmanFilter>(
             initial_state, P0, q_density, observation_covariance,
-            std::make_unique<EulerIntegrator>(
-                std::make_unique<UnicycleKinematics>()));
+            create_integrator(config.integrator,
+                              std::make_unique<UnicycleKinematics>()));
     }
     if (config.type == "kf") {
+        if (config.integrator == "exact") {
+            throw std::invalid_argument(
+                "create_state_estimator: integrator 'exact' is not supported "
+                "for estimator type 'kf'");
+        }
         return std::make_unique<KalmanFilter>(
             initial_state, P0, q_density, observation_covariance,
-            std::make_unique<EulerIntegrator>(
-                std::make_unique<LinearizedUnicycleKinematics>()));
+            create_integrator(config.integrator,
+                              std::make_unique<LinearizedUnicycleKinematics>()));
     }
     throw std::invalid_argument("create_state_estimator: unknown estimator type '" +
                                 config.type + "'");

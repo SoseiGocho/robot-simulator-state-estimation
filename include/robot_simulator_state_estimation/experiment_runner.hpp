@@ -11,6 +11,8 @@
 #include "robot_simulator_state_estimation/config.hpp"
 #include "robot_simulator_state_estimation/csv_writer.hpp"
 #include "robot_simulator_state_estimation/gps_sensor.hpp"
+#include "robot_simulator_state_estimation/integrator.hpp"
+#include "robot_simulator_state_estimation/kinematics.hpp"
 #include "robot_simulator_state_estimation/noise_model.hpp"
 #include "robot_simulator_state_estimation/noisy_simulator.hpp"
 #include "robot_simulator_state_estimation/observation_schedule.hpp"
@@ -68,7 +70,9 @@ public:
                      config.process_noise.enabled
                          ? create_process_noise_model(config.process_noise)
                          : nullptr,
-                     process_rng_),
+                     process_rng_,
+                     create_integrator(config.simulation.integrator,
+                                       std::make_unique<UnicycleKinematics>())),
           estimator_(nullptr) {
         if (config_.estimator.enabled) {
             std::string warning;
