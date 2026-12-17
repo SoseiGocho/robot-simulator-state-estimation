@@ -81,6 +81,8 @@ Release は `debug` を `release` に読み替えてください。
 | `--estimator-p0-theta` | 初期推定誤差の標準偏差 theta [rad] | `0.5` |
 | `--estimator-out` | 推定値の出力形式 (`csv` / `none`) | `csv` |
 | `--estimator-output` | 推定値 CSV のパス | `estimate.csv` |
+| `--simulator-integrator` | 真の軌跡の積分手法 (`euler` / `rk4` / `exact`) | `exact` |
+| `--estimator-integrator` | 推定器の積分手法 (`euler` / `rk4` / `exact`) | `rk4` |
 
 全オプションは `--help` で確認できます。
 
@@ -102,6 +104,7 @@ Release は `debug` を `release` に読み替えてください。
     "dt": 0.01,
     "duration": 10.0,
     "seed": 42,
+    "integrator": "exact",
     "initial_state": {"x": 0.0, "y": 0.0, "theta": 0.0}
   },
   "output": {
@@ -135,6 +138,7 @@ Release は `debug` を `release` に読み替えてください。
   "estimator": {
     "enabled": false,
     "type": "ekf",
+    "integrator": "rk4",
     "q_x": 0.1,
     "q_y": 0.1,
     "q_theta": 0.1,
@@ -154,6 +158,7 @@ Release は `debug` を `release` に読み替えてください。
 未知のキーや型の違う値はエラーとして拒否されます（タイプミスを見逃さないため）。
 `dt` と `duration` は正の値でなければなりません。
 `types` は `gaussian`・`uniform`・`spike` のみ・重複なし・空不可で、`sigma` は `gaussian`、`range` は `uniform`、`spike_probability` と `spike_sigma` は `spike` が含まれるときのみ指定できます。
+`simulator.integrator` と `estimator.integrator` は `euler`・`rk4`・`exact` のみ指定できます。`estimator.type` が `kf` のとき `estimator.integrator` は `exact` にできません（exact 積分は theta = 0 における線形化を持たないため）。
 `estimator.r_x` / `r_y` は省略可能です。未設定のとき、観測ノイズ共分散 R は GPS ノイズモデルから導かれます（GPS ノイズ無効時はゼロ行列）。片方のみ設定した場合も同様に R は GPS ノイズ共分散へフォールバックします（警告が出ます）。
 
 ## プロットの利用
