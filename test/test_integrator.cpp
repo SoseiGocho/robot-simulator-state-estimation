@@ -3,6 +3,7 @@
 #include "robot_simulator_state_estimation/type.hpp"
 #include <cmath>
 #include <memory>
+#include <stdexcept>
 #include <gtest/gtest.h>
 namespace rsse = robot_simulator_state_estimation;
 namespace { constexpr double kPi = 3.14159265358979323846; }
