@@ -26,6 +26,7 @@ DEFAULT_CONFIG: dict = {
         "dt": 0.01,
         "duration": 10.0,
         "seed": 42,
+        "integrator": "exact",
         "initial_state": {"x": 0.0, "y": 0.0, "theta": 0.0},
     },
     "output": {
@@ -59,6 +60,7 @@ DEFAULT_CONFIG: dict = {
     "estimator": {
         "enabled": False,
         "type": "ekf",
+        "integrator": "rk4",
         "q_x": 0.1,
         "q_y": 0.1,
         "q_theta": 0.1,
@@ -152,6 +154,8 @@ def build_effective_config(args: argparse.Namespace) -> dict:
         sim["duration"] = args.duration
     if args.seed is not None:
         sim["seed"] = args.seed
+    if args.simulator_integrator is not None:
+        sim["integrator"] = args.simulator_integrator
     init = sim.setdefault("initial_state", {})
     if args.initial_x is not None:
         init["x"] = args.initial_x
@@ -201,6 +205,8 @@ def build_effective_config(args: argparse.Namespace) -> dict:
         est["enabled"] = args.estimator == "on"
     if args.estimator_type is not None:
         est["type"] = args.estimator_type
+    if args.estimator_integrator is not None:
+        est["integrator"] = args.estimator_integrator
     if args.estimator_q_x is not None:
         est["q_x"] = args.estimator_q_x
     if args.estimator_q_y is not None:
@@ -243,6 +249,8 @@ def build_command(binary: Path, args: argparse.Namespace, run_dir: Path) -> list
         cmd.extend(["--duration", str(args.duration)])
     if args.seed is not None:
         cmd.extend(["--seed", str(args.seed)])
+    if args.simulator_integrator is not None:
+        cmd.extend(["--simulator-integrator", args.simulator_integrator])
     if args.initial_x is not None:
         cmd.extend(["--initial-x", str(args.initial_x)])
     if args.initial_y is not None:
@@ -281,6 +289,8 @@ def build_command(binary: Path, args: argparse.Namespace, run_dir: Path) -> list
         cmd.extend(["--estimator", args.estimator])
     if args.estimator_type is not None:
         cmd.extend(["--estimator-type", args.estimator_type])
+    if args.estimator_integrator is not None:
+        cmd.extend(["--estimator-integrator", args.estimator_integrator])
     if args.estimator_q_x is not None:
         cmd.extend(["--estimator-q-x", str(args.estimator_q_x)])
     if args.estimator_q_y is not None:
@@ -318,6 +328,8 @@ def main(argv=None) -> int:
     parser.add_argument("--dt", type=float, help="Time step [s]")
     parser.add_argument("--duration", type=float, help="Simulation time [s]")
     parser.add_argument("--seed", type=int, help="Random seed")
+    parser.add_argument("--simulator-integrator", choices=["euler", "rk4", "exact"],
+                        help="True-trajectory integrator")
     parser.add_argument("--initial-x", type=float, help="Initial x [m]")
     parser.add_argument("--initial-y", type=float, help="Initial y [m]")
     parser.add_argument("--initial-theta", type=float, help="Initial theta [rad]")
@@ -347,6 +359,8 @@ def main(argv=None) -> int:
                         help="Run the state estimator")
     parser.add_argument("--estimator-type", choices=["ekf", "kf"],
                         help="Estimator type")
+    parser.add_argument("--estimator-integrator", choices=["euler", "rk4", "exact"],
+                        help="Filter integrator")
     parser.add_argument("--estimator-q-x", type=float,
                         help="Estimator process noise spectral density for x [m/sqrt(s)]")
     parser.add_argument("--estimator-q-y", type=float,
