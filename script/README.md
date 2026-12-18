@@ -36,6 +36,7 @@ uv run run_experiment.py --duration 20 --seed 7
 | `--dt` | 時間刻み [s] |
 | `--duration` | シミュレーション時間 [s] |
 | `--seed` | 乱数シード |
+| `--simulator-integrator` | 真の軌跡の積分手法 (`euler` / `rk4` / `exact`、既定: `exact`) |
 | `--initial-x` / `--initial-y` / `--initial-theta` | 初期状態 |
 | `--out` | 軌跡の出力形式 (`csv` / `none`) |
 | `--process-noise` | 真の軌跡へのプロセスノイズ付加 (`on` / `off`) |
@@ -53,6 +54,7 @@ uv run run_experiment.py --duration 20 --seed 7
 | `--gps-out` | GPS 観測の出力形式 (`csv` / `none`) |
 | `--estimator` | 状態推定器の実行 (`on` / `off`) |
 | `--estimator-type` | 推定器の種類 (`ekf` / `kf`) |
+| `--estimator-integrator` | 推定器の積分手法 (`euler` / `rk4` / `exact`、既定: `rk4`。`--estimator-type kf` 時は `exact` 不可) |
 | `--estimator-q-x` | 推定器プロセスノイズの x 成分スペクトル密度 [m/sqrt(s)] |
 | `--estimator-q-y` | 推定器プロセスノイズの y 成分スペクトル密度 [m/sqrt(s)] |
 | `--estimator-q-theta` | 推定器プロセスノイズの theta 成分スペクトル密度 [rad/sqrt(s)] |

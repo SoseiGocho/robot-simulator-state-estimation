@@ -10,6 +10,7 @@ import run_experiment
 def make_args(**overrides):
     """Build an argparse.Namespace with every attribute defaulting to None."""
     base = dict(config=None, v=None, w=None, dt=None, duration=None, seed=None,
+                simulator_integrator=None,
                 initial_x=None, initial_y=None, initial_theta=None,
                 out=None,
                 process_noise=None, process_noise_sigma_x=None,
@@ -18,7 +19,7 @@ def make_args(**overrides):
                 gps_noise_sigma=None, gps_noise_range=None,
                 gps_noise_spike_probability=None, gps_noise_spike_sigma=None,
                 gps_out=None,
-                estimator=None, estimator_type=None,
+                estimator=None, estimator_type=None, estimator_integrator=None,
                 estimator_q_x=None, estimator_q_y=None, estimator_q_theta=None,
                 estimator_r_x=None, estimator_r_y=None,
                 estimator_p0_x=None, estimator_p0_y=None, estimator_p0_theta=None,
@@ -30,6 +31,9 @@ def make_args(**overrides):
 def test_default_config_matches_cpp_defaults():
     cfg = run_experiment.DEFAULT_CONFIG
 
+    sim = cfg["simulator"]
+    assert sim["integrator"] == "exact"
+
     pn = cfg["process_noise"]
     assert pn["enabled"] is False
     assert pn["sigma_x"] == 0.1
@@ -39,6 +43,7 @@ def test_default_config_matches_cpp_defaults():
     est = cfg["estimator"]
     assert est["enabled"] is False
     assert est["type"] == "ekf"
+    assert est["integrator"] == "rk4"
     assert est["q_x"] == 0.1
     assert est["q_y"] == 0.1
     assert est["q_theta"] == 0.1
@@ -54,6 +59,14 @@ def test_default_config_matches_cpp_defaults():
     noise = cfg["sensors"]["gps"]["noise"]
     assert noise["spike_probability"] == 0.05
     assert noise["spike_sigma"] == 1.0
+
+
+def test_integrator_defaults_reach_saved_config():
+    # No integrator flags: the saved config records the C++ defaults
+    # explicitly, so a re-run is not affected by future C++ default changes.
+    cfg = run_experiment.build_effective_config(make_args())
+    assert cfg["simulator"]["integrator"] == "exact"
+    assert cfg["estimator"]["integrator"] == "rk4"
 
 
 def _noise_config(types):
@@ -174,6 +187,8 @@ _NEW_FLAG_PAIRS = [
     ("--estimator-p0-y", "2.5"),
     ("--estimator-p0-theta", "0.75"),
     ("--estimator-out", "none"),
+    ("--simulator-integrator", "euler"),
+    ("--estimator-integrator", "euler"),
 ]
 
 _NEW_FLAG_OVERRIDES = dict(
@@ -196,6 +211,8 @@ _NEW_FLAG_OVERRIDES = dict(
     estimator_p0_y=2.5,
     estimator_p0_theta=0.75,
     estimator_out="none",
+    simulator_integrator="euler",
+    estimator_integrator="euler",
 )
 
 
@@ -226,6 +243,7 @@ def test_build_effective_config_maps_new_overrides():
     args = make_args(gps_noise_type="spike", **_NEW_FLAG_OVERRIDES)
     cfg = run_experiment.build_effective_config(args)
 
+    assert cfg["simulator"]["integrator"] == "euler"
     assert cfg["output"]["format"] == "none"
 
     pn = cfg["process_noise"]
@@ -242,6 +260,7 @@ def test_build_effective_config_maps_new_overrides():
     est = cfg["estimator"]
     assert est["enabled"] is True
     assert est["type"] == "kf"
+    assert est["integrator"] == "euler"
     assert est["q_x"] == 0.2
     assert est["q_y"] == 0.3
     assert est["q_theta"] == 0.4
