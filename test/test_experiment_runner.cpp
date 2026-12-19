@@ -198,6 +198,39 @@ TEST(ExperimentRunnerTest, SimulatorIntegratorEulerWiring) {
     }
 }
 
+// GPS composition must not affect the trajectory: with the estimator off the
+// trajectory is simulator state only, so two runners with the same seed and
+// the same process noise but different GPS noise types produce identical
+// trajectories (Review Focus: changing the noise composition must not change
+// the process-noise implementation).
+TEST(ExperimentRunnerTest, GpsCompositionDoesNotAffectTrajectory) {
+    rsse::ExperimentConfig config;
+    config.simulation.seed = 7;
+    config.simulation.dt = 0.01;
+    config.simulation.duration = 0.5;
+    config.control = rsse::Control{1.0, 0.0};
+    config.initial_state = rsse::State::Zero();
+    config.process_noise.enabled = true;
+    config.sensors.gps.enabled = true;
+    config.sensors.gps.period = 0.1;
+    config.sensors.gps.noise.enabled = true;
+    config.sensors.gps.noise.types = {"gaussian"};
+    config.estimator.enabled = false;
+
+    rsse::ExperimentRunner runner_gaussian(config);
+    const rsse::ExperimentResult result_gaussian = runner_gaussian.run();
+
+    config.sensors.gps.noise.types = {"gaussian", "spike"};
+    rsse::ExperimentRunner runner_mixed(config);
+    const rsse::ExperimentResult result_mixed = runner_mixed.run();
+
+    ASSERT_EQ(result_gaussian.trajectory.size(), result_mixed.trajectory.size());
+    for (std::size_t k = 0; k < result_gaussian.trajectory.size(); ++k) {
+        EXPECT_TRUE(result_gaussian.trajectory[k].state.isApprox(
+            result_mixed.trajectory[k].state, 0.0));
+    }
+}
+
 // Default: the simulator integrator is Exact.
 TEST(ExperimentRunnerTest, SimulatorIntegratorDefaultsToExact) {
     rsse::ExperimentConfig config;

@@ -1,4 +1,5 @@
 #include "robot_simulator_state_estimation/noise_model.hpp"
+#include "robot_simulator_state_estimation/rng_streams.hpp"
 #include "robot_simulator_state_estimation/type.hpp"
 
 #include <Eigen/Dense>
@@ -39,41 +40,44 @@ double sample_stddev(const std::vector<double>& values) {
 
 // A sigma of 0 leaves the observation unchanged and draws no randomness.
 TEST(NoiseModelTest, ZeroSigmaReturnsCleanObservation) {
-    rsse::GaussianNoise noise(0.0);
-    std::mt19937 rng(kSeed);
+    rsse::GaussianNoise noise(0.0, rsse::rng_stream_names::gps_gaussian_x,
+                              rsse::rng_stream_names::gps_gaussian_y);
+    rsse::RngStreams streams(kSeed);
     const rsse::Observation clean{3.5, -2.25};
 
-    const rsse::Observation obs = noise.apply(clean, rng);
+    const rsse::Observation obs = noise.apply(clean, streams);
 
     EXPECT_DOUBLE_EQ(obs[0], 3.5);
     EXPECT_DOUBLE_EQ(obs[1], -2.25);
 }
 
-// Two RNGs with the same seed produce identical noise sequences.
+// Two RngStreams with the same seed produce identical noise sequences.
 TEST(NoiseModelTest, SameSeedProducesIdenticalSequence) {
-    rsse::GaussianNoise noise(0.5);
-    std::mt19937 rng_a(kSeed);
-    std::mt19937 rng_b(kSeed);
+    rsse::GaussianNoise noise(0.5, rsse::rng_stream_names::gps_gaussian_x,
+                              rsse::rng_stream_names::gps_gaussian_y);
+    rsse::RngStreams streams_a(kSeed);
+    rsse::RngStreams streams_b(kSeed);
     const rsse::Observation clean{0.0, 0.0};
 
     for (int i = 0; i < 10; ++i) {
-        const rsse::Observation obs_a = noise.apply(clean, rng_a);
-        const rsse::Observation obs_b = noise.apply(clean, rng_b);
+        const rsse::Observation obs_a = noise.apply(clean, streams_a);
+        const rsse::Observation obs_b = noise.apply(clean, streams_b);
         EXPECT_TRUE(obs_a.isApprox(obs_b, kTol));
     }
 }
 
 // Different seeds produce different observations.
 TEST(NoiseModelTest, DifferentSeedsProduceDifferentObservations) {
-    rsse::GaussianNoise noise(1.0);
-    std::mt19937 rng_a(1u);
-    std::mt19937 rng_b(2u);
+    rsse::GaussianNoise noise(1.0, rsse::rng_stream_names::gps_gaussian_x,
+                              rsse::rng_stream_names::gps_gaussian_y);
+    rsse::RngStreams streams_a(1u);
+    rsse::RngStreams streams_b(2u);
     const rsse::Observation clean{0.0, 0.0};
 
     bool any_differs = false;
     for (int i = 0; i < 10 && !any_differs; ++i) {
-        const rsse::Observation obs_a = noise.apply(clean, rng_a);
-        const rsse::Observation obs_b = noise.apply(clean, rng_b);
+        const rsse::Observation obs_a = noise.apply(clean, streams_a);
+        const rsse::Observation obs_b = noise.apply(clean, streams_b);
         any_differs = !obs_a.isApprox(obs_b, kTol);
     }
     EXPECT_TRUE(any_differs);
@@ -81,12 +85,13 @@ TEST(NoiseModelTest, DifferentSeedsProduceDifferentObservations) {
 
 // Each call draws fresh noise rather than repeating a cached observation.
 TEST(NoiseModelTest, EachCallDrawsFreshNoise) {
-    rsse::GaussianNoise noise(1.0);
-    std::mt19937 rng(kSeed);
+    rsse::GaussianNoise noise(1.0, rsse::rng_stream_names::gps_gaussian_x,
+                              rsse::rng_stream_names::gps_gaussian_y);
+    rsse::RngStreams streams(kSeed);
     const rsse::Observation clean{1.0, 1.0};
 
-    const rsse::Observation first = noise.apply(clean, rng);
-    const rsse::Observation second = noise.apply(clean, rng);
+    const rsse::Observation first = noise.apply(clean, streams);
+    const rsse::Observation second = noise.apply(clean, streams);
 
     EXPECT_FALSE(first.isApprox(second, kTol));
 }
@@ -94,8 +99,9 @@ TEST(NoiseModelTest, EachCallDrawsFreshNoise) {
 // The noise is unbiased: the sample mean of the errors is close to zero.
 TEST(NoiseModelTest, NoiseMeanIsApproximatelyZero) {
     constexpr double kSigma = 0.5;
-    rsse::GaussianNoise noise(kSigma);
-    std::mt19937 rng(kSeed);
+    rsse::GaussianNoise noise(kSigma, rsse::rng_stream_names::gps_gaussian_x,
+                              rsse::rng_stream_names::gps_gaussian_y);
+    rsse::RngStreams streams(kSeed);
     const rsse::Observation clean{0.0, 0.0};
 
     std::vector<double> xs;
@@ -103,7 +109,7 @@ TEST(NoiseModelTest, NoiseMeanIsApproximatelyZero) {
     xs.reserve(kSamples);
     ys.reserve(kSamples);
     for (int i = 0; i < kSamples; ++i) {
-        const rsse::Observation obs = noise.apply(clean, rng);
+        const rsse::Observation obs = noise.apply(clean, streams);
         xs.push_back(obs[0]);
         ys.push_back(obs[1]);
     }
@@ -117,14 +123,15 @@ TEST(NoiseModelTest, NoiseMeanIsApproximatelyZero) {
 // The sample standard deviation of the noise matches sigma.
 TEST(NoiseModelTest, NoiseStandardDeviationMatchesSigma) {
     constexpr double kSigma = 0.5;
-    rsse::GaussianNoise noise(kSigma);
-    std::mt19937 rng(kSeed);
+    rsse::GaussianNoise noise(kSigma, rsse::rng_stream_names::gps_gaussian_x,
+                              rsse::rng_stream_names::gps_gaussian_y);
+    rsse::RngStreams streams(kSeed);
     const rsse::Observation clean{0.0, 0.0};
 
     std::vector<double> xs;
     xs.reserve(kSamples);
     for (int i = 0; i < kSamples; ++i) {
-        xs.push_back(noise.apply(clean, rng)[0]);
+        xs.push_back(noise.apply(clean, streams)[0]);
     }
 
     EXPECT_NEAR(sample_stddev(xs), kSigma, 0.1 * kSigma);
@@ -133,8 +140,9 @@ TEST(NoiseModelTest, NoiseStandardDeviationMatchesSigma) {
 // The noise is isotropic: both axes scatter with the same standard deviation.
 TEST(NoiseModelTest, NoiseIsIsotropicAcrossAxes) {
     constexpr double kSigma = 0.5;
-    rsse::GaussianNoise noise(kSigma);
-    std::mt19937 rng(kSeed);
+    rsse::GaussianNoise noise(kSigma, rsse::rng_stream_names::gps_gaussian_x,
+                              rsse::rng_stream_names::gps_gaussian_y);
+    rsse::RngStreams streams(kSeed);
     const rsse::Observation clean{0.0, 0.0};
 
     std::vector<double> xs;
@@ -142,7 +150,7 @@ TEST(NoiseModelTest, NoiseIsIsotropicAcrossAxes) {
     xs.reserve(kSamples);
     ys.reserve(kSamples);
     for (int i = 0; i < kSamples; ++i) {
-        const rsse::Observation obs = noise.apply(clean, rng);
+        const rsse::Observation obs = noise.apply(clean, streams);
         xs.push_back(obs[0]);
         ys.push_back(obs[1]);
     }
@@ -156,15 +164,16 @@ TEST(NoiseModelTest, NoiseIsIsotropicAcrossAxes) {
 // 1, 2, and 3 sigma matches the theoretical 68.27 / 95.45 / 99.73 percent.
 TEST(NoiseModelTest, NoiseFollowsGaussianDistribution) {
     constexpr double kSigma = 0.5;
-    rsse::GaussianNoise noise(kSigma);
-    std::mt19937 rng(kSeed);
+    rsse::GaussianNoise noise(kSigma, rsse::rng_stream_names::gps_gaussian_x,
+                              rsse::rng_stream_names::gps_gaussian_y);
+    rsse::RngStreams streams(kSeed);
     const rsse::Observation clean{0.0, 0.0};
 
     int within_1 = 0;
     int within_2 = 0;
     int within_3 = 0;
     for (int i = 0; i < kSamples; ++i) {
-        const double e = std::abs(noise.apply(clean, rng)[0]);
+        const double e = std::abs(noise.apply(clean, streams)[0]);
         if (e < kSigma) ++within_1;
         if (e < 2.0 * kSigma) ++within_2;
         if (e < 3.0 * kSigma) ++within_3;
@@ -179,16 +188,18 @@ TEST(NoiseModelTest, NoiseFollowsGaussianDistribution) {
 // Doubling sigma doubles the RMS error (same seed -> same standard normals).
 TEST(NoiseModelTest, RmsErrorScalesLinearlyWithSigma) {
     const rsse::Observation clean{0.0, 0.0};
-    rsse::GaussianNoise small_sigma(0.5);
-    rsse::GaussianNoise large_sigma(1.0);
-    std::mt19937 rng_small(kSeed);
-    std::mt19937 rng_large(kSeed);
+    rsse::GaussianNoise small_sigma(0.5, rsse::rng_stream_names::gps_gaussian_x,
+                                    rsse::rng_stream_names::gps_gaussian_y);
+    rsse::GaussianNoise large_sigma(1.0, rsse::rng_stream_names::gps_gaussian_x,
+                                    rsse::rng_stream_names::gps_gaussian_y);
+    rsse::RngStreams streams_small(kSeed);
+    rsse::RngStreams streams_large(kSeed);
 
     double sum_sq_small = 0.0;
     double sum_sq_large = 0.0;
     for (int i = 0; i < kSamples; ++i) {
-        const double e_small = small_sigma.apply(clean, rng_small)[0];
-        const double e_large = large_sigma.apply(clean, rng_large)[0];
+        const double e_small = small_sigma.apply(clean, streams_small)[0];
+        const double e_large = large_sigma.apply(clean, streams_large)[0];
         sum_sq_small += e_small * e_small;
         sum_sq_large += e_large * e_large;
     }
@@ -202,7 +213,8 @@ TEST(NoiseModelTest, RmsErrorScalesLinearlyWithSigma) {
 // The covariance is sigma^2 times the identity matrix.
 TEST(NoiseModelTest, CovarianceIsSigmaSquaredIdentity) {
     constexpr double kSigma = 0.5;
-    rsse::GaussianNoise noise(kSigma);
+    rsse::GaussianNoise noise(kSigma, rsse::rng_stream_names::gps_gaussian_x,
+                              rsse::rng_stream_names::gps_gaussian_y);
 
     const Eigen::Matrix2d expected = kSigma * kSigma * Eigen::Matrix2d::Identity();
 
@@ -211,12 +223,16 @@ TEST(NoiseModelTest, CovarianceIsSigmaSquaredIdentity) {
 
 // A negative sigma is a programming error and is rejected.
 TEST(NoiseModelTest, NegativeSigmaThrows) {
-    EXPECT_THROW(rsse::GaussianNoise(-0.1), std::invalid_argument);
+    EXPECT_THROW(rsse::GaussianNoise(-0.1, rsse::rng_stream_names::gps_gaussian_x,
+                                     rsse::rng_stream_names::gps_gaussian_y),
+                 std::invalid_argument);
 }
 
 // A NaN sigma is a programming error and is rejected.
 TEST(NoiseModelTest, NanSigmaThrows) {
-    EXPECT_THROW(rsse::GaussianNoise{std::numeric_limits<double>::quiet_NaN()},
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(rsse::GaussianNoise(nan, rsse::rng_stream_names::gps_gaussian_x,
+                                     rsse::rng_stream_names::gps_gaussian_y),
                  std::invalid_argument);
 }
 
@@ -224,26 +240,28 @@ TEST(NoiseModelTest, NanSigmaThrows) {
 
 // A range of 0 leaves the observation unchanged and draws no randomness.
 TEST(UniformNoiseTest, ZeroRangeReturnsCleanObservation) {
-    rsse::UniformNoise noise(0.0);
-    std::mt19937 rng(kSeed);
+    rsse::UniformNoise noise(0.0, rsse::rng_stream_names::gps_uniform_x,
+                             rsse::rng_stream_names::gps_uniform_y);
+    rsse::RngStreams streams(kSeed);
     const rsse::Observation clean{3.5, -2.25};
 
-    const rsse::Observation obs = noise.apply(clean, rng);
+    const rsse::Observation obs = noise.apply(clean, streams);
 
     EXPECT_DOUBLE_EQ(obs[0], 3.5);
     EXPECT_DOUBLE_EQ(obs[1], -2.25);
 }
 
-// Two RNGs with the same seed produce identical noise sequences.
+// Two RngStreams with the same seed produce identical noise sequences.
 TEST(UniformNoiseTest, SameSeedProducesIdenticalSequence) {
-    rsse::UniformNoise noise(0.5);
-    std::mt19937 rng_a(kSeed);
-    std::mt19937 rng_b(kSeed);
+    rsse::UniformNoise noise(0.5, rsse::rng_stream_names::gps_uniform_x,
+                             rsse::rng_stream_names::gps_uniform_y);
+    rsse::RngStreams streams_a(kSeed);
+    rsse::RngStreams streams_b(kSeed);
     const rsse::Observation clean{0.0, 0.0};
 
     for (int i = 0; i < 10; ++i) {
-        const rsse::Observation obs_a = noise.apply(clean, rng_a);
-        const rsse::Observation obs_b = noise.apply(clean, rng_b);
+        const rsse::Observation obs_a = noise.apply(clean, streams_a);
+        const rsse::Observation obs_b = noise.apply(clean, streams_b);
         EXPECT_TRUE(obs_a.isApprox(obs_b, kTol));
     }
 }
@@ -251,12 +269,13 @@ TEST(UniformNoiseTest, SameSeedProducesIdenticalSequence) {
 // The noise stays within [-range, +range] on every axis.
 TEST(UniformNoiseTest, NoiseStaysWithinBounds) {
     constexpr double kRange = 0.5;
-    rsse::UniformNoise noise(kRange);
-    std::mt19937 rng(kSeed);
+    rsse::UniformNoise noise(kRange, rsse::rng_stream_names::gps_uniform_x,
+                             rsse::rng_stream_names::gps_uniform_y);
+    rsse::RngStreams streams(kSeed);
     const rsse::Observation clean{0.0, 0.0};
 
     for (int i = 0; i < kSamples; ++i) {
-        const rsse::Observation obs = noise.apply(clean, rng);
+        const rsse::Observation obs = noise.apply(clean, streams);
         EXPECT_GE(obs[0], -kRange);
         EXPECT_LE(obs[0], kRange);
         EXPECT_GE(obs[1], -kRange);
@@ -267,14 +286,15 @@ TEST(UniformNoiseTest, NoiseStaysWithinBounds) {
 // The noise is unbiased: the sample mean of the errors is close to zero.
 TEST(UniformNoiseTest, NoiseMeanIsApproximatelyZero) {
     constexpr double kRange = 0.5;
-    rsse::UniformNoise noise(kRange);
-    std::mt19937 rng(kSeed);
+    rsse::UniformNoise noise(kRange, rsse::rng_stream_names::gps_uniform_x,
+                             rsse::rng_stream_names::gps_uniform_y);
+    rsse::RngStreams streams(kSeed);
     const rsse::Observation clean{0.0, 0.0};
 
     std::vector<double> xs;
     xs.reserve(kSamples);
     for (int i = 0; i < kSamples; ++i) {
-        xs.push_back(noise.apply(clean, rng)[0]);
+        xs.push_back(noise.apply(clean, streams)[0]);
     }
 
     // Standard error of the mean is std / sqrt(N); allow 4x for safety.
@@ -285,14 +305,15 @@ TEST(UniformNoiseTest, NoiseMeanIsApproximatelyZero) {
 // The sample standard deviation of the noise matches range / sqrt(3).
 TEST(UniformNoiseTest, NoiseStandardDeviationMatchesTheory) {
     constexpr double kRange = 0.5;
-    rsse::UniformNoise noise(kRange);
-    std::mt19937 rng(kSeed);
+    rsse::UniformNoise noise(kRange, rsse::rng_stream_names::gps_uniform_x,
+                             rsse::rng_stream_names::gps_uniform_y);
+    rsse::RngStreams streams(kSeed);
     const rsse::Observation clean{0.0, 0.0};
 
     std::vector<double> xs;
     xs.reserve(kSamples);
     for (int i = 0; i < kSamples; ++i) {
-        xs.push_back(noise.apply(clean, rng)[0]);
+        xs.push_back(noise.apply(clean, streams)[0]);
     }
 
     const double expected_std = kRange / std::sqrt(3.0);
@@ -303,13 +324,14 @@ TEST(UniformNoiseTest, NoiseStandardDeviationMatchesTheory) {
 // the middle half of the range is close to 0.5.
 TEST(UniformNoiseTest, NoiseFollowsUniformDistribution) {
     constexpr double kRange = 0.5;
-    rsse::UniformNoise noise(kRange);
-    std::mt19937 rng(kSeed);
+    rsse::UniformNoise noise(kRange, rsse::rng_stream_names::gps_uniform_x,
+                             rsse::rng_stream_names::gps_uniform_y);
+    rsse::RngStreams streams(kSeed);
     const rsse::Observation clean{0.0, 0.0};
 
     int within_middle_half = 0;
     for (int i = 0; i < kSamples; ++i) {
-        if (std::abs(noise.apply(clean, rng)[0]) < 0.5 * kRange) {
+        if (std::abs(noise.apply(clean, streams)[0]) < 0.5 * kRange) {
             ++within_middle_half;
         }
     }
@@ -320,7 +342,8 @@ TEST(UniformNoiseTest, NoiseFollowsUniformDistribution) {
 // The covariance is range^2 / 3 times the identity matrix.
 TEST(UniformNoiseTest, CovarianceIsRangeSquaredOverThreeIdentity) {
     constexpr double kRange = 0.5;
-    rsse::UniformNoise noise(kRange);
+    rsse::UniformNoise noise(kRange, rsse::rng_stream_names::gps_uniform_x,
+                             rsse::rng_stream_names::gps_uniform_y);
 
     const Eigen::Matrix2d expected = (kRange * kRange / 3.0) * Eigen::Matrix2d::Identity();
 
@@ -329,8 +352,12 @@ TEST(UniformNoiseTest, CovarianceIsRangeSquaredOverThreeIdentity) {
 
 // A negative or NaN range is a programming error and is rejected.
 TEST(UniformNoiseTest, InvalidRangeThrows) {
-    EXPECT_THROW(rsse::UniformNoise(-0.1), std::invalid_argument);
-    EXPECT_THROW(rsse::UniformNoise{std::numeric_limits<double>::quiet_NaN()},
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(rsse::UniformNoise(-0.1, rsse::rng_stream_names::gps_uniform_x,
+                                    rsse::rng_stream_names::gps_uniform_y),
+                 std::invalid_argument);
+    EXPECT_THROW(rsse::UniformNoise(nan, rsse::rng_stream_names::gps_uniform_x,
+                                    rsse::rng_stream_names::gps_uniform_y),
                  std::invalid_argument);
 }
 
@@ -338,58 +365,63 @@ TEST(UniformNoiseTest, InvalidRangeThrows) {
 
 // p=0 leaves the observation unchanged and draws no randomness.
 TEST(SpikeNoiseTest, ZeroProbabilityReturnsCleanObservation) {
-    rsse::SpikeNoise noise(0.0, 2.0);
-    std::mt19937 rng_a(kSeed);
-    std::mt19937 rng_b(kSeed);
+    rsse::SpikeNoise noise(0.0, 2.0, rsse::rng_stream_names::gps_spike_x,
+                           rsse::rng_stream_names::gps_spike_y);
+    rsse::RngStreams streams_a(kSeed);
+    rsse::RngStreams streams_b(kSeed);
     const rsse::Observation clean{3.5, -2.25};
 
-    const rsse::Observation obs = noise.apply(clean, rng_a);
+    const rsse::Observation obs = noise.apply(clean, streams_a);
     EXPECT_DOUBLE_EQ(obs[0], 3.5);
     EXPECT_DOUBLE_EQ(obs[1], -2.25);
-    // No randomness was consumed: rng_a still produces the same stream as a
-    // fresh rng_b.
+    // No randomness was consumed: the x stream still produces the same value
+    // as a fresh RngStreams with the same seed.
     std::normal_distribution<double> dist_a(0.0, 1.0);
     std::normal_distribution<double> dist_b(0.0, 1.0);
-    EXPECT_DOUBLE_EQ(dist_a(rng_a), dist_b(rng_b));
+    EXPECT_DOUBLE_EQ(dist_a(streams_a.stream(rsse::rng_stream_names::gps_spike_x)),
+                     dist_b(streams_b.stream(rsse::rng_stream_names::gps_spike_x)));
 }
 
 // A sigma of 0 leaves the observation unchanged.
 TEST(SpikeNoiseTest, ZeroSigmaReturnsCleanObservation) {
-    rsse::SpikeNoise noise(0.5, 0.0);
-    std::mt19937 rng(kSeed);
+    rsse::SpikeNoise noise(0.5, 0.0, rsse::rng_stream_names::gps_spike_x,
+                           rsse::rng_stream_names::gps_spike_y);
+    rsse::RngStreams streams(kSeed);
     const rsse::Observation clean{3.5, -2.25};
 
-    const rsse::Observation obs = noise.apply(clean, rng);
+    const rsse::Observation obs = noise.apply(clean, streams);
 
     EXPECT_DOUBLE_EQ(obs[0], 3.5);
     EXPECT_DOUBLE_EQ(obs[1], -2.25);
 }
 
-// Two RNGs with the same seed produce identical noise sequences.
+// Two RngStreams with the same seed produce identical noise sequences.
 TEST(SpikeNoiseTest, SameSeedProducesIdenticalSequence) {
-    rsse::SpikeNoise noise(0.1, 2.0);
-    std::mt19937 rng_a(kSeed);
-    std::mt19937 rng_b(kSeed);
+    rsse::SpikeNoise noise(0.1, 2.0, rsse::rng_stream_names::gps_spike_x,
+                           rsse::rng_stream_names::gps_spike_y);
+    rsse::RngStreams streams_a(kSeed);
+    rsse::RngStreams streams_b(kSeed);
     const rsse::Observation clean{0.0, 0.0};
 
     for (int i = 0; i < 10; ++i) {
-        const rsse::Observation obs_a = noise.apply(clean, rng_a);
-        const rsse::Observation obs_b = noise.apply(clean, rng_b);
+        const rsse::Observation obs_a = noise.apply(clean, streams_a);
+        const rsse::Observation obs_b = noise.apply(clean, streams_b);
         EXPECT_TRUE(obs_a.isApprox(obs_b, kTol));
     }
 }
 
 // Different seeds produce different observations.
 TEST(SpikeNoiseTest, DifferentSeedsProduceDifferentObservations) {
-    rsse::SpikeNoise noise(0.5, 2.0);
-    std::mt19937 rng_a(1u);
-    std::mt19937 rng_b(2u);
+    rsse::SpikeNoise noise(0.5, 2.0, rsse::rng_stream_names::gps_spike_x,
+                           rsse::rng_stream_names::gps_spike_y);
+    rsse::RngStreams streams_a(1u);
+    rsse::RngStreams streams_b(2u);
     const rsse::Observation clean{0.0, 0.0};
 
     bool any_differs = false;
     for (int i = 0; i < 10 && !any_differs; ++i) {
-        const rsse::Observation obs_a = noise.apply(clean, rng_a);
-        const rsse::Observation obs_b = noise.apply(clean, rng_b);
+        const rsse::Observation obs_a = noise.apply(clean, streams_a);
+        const rsse::Observation obs_b = noise.apply(clean, streams_b);
         if (!obs_a.isApprox(obs_b, kTol)) {
             any_differs = true;
         }
@@ -401,13 +433,14 @@ TEST(SpikeNoiseTest, DifferentSeedsProduceDifferentObservations) {
 // non-zero errors matches the spike probability.
 TEST(SpikeNoiseTest, SpikeRateMatchesProbability) {
     constexpr double kP = 0.1;
-    rsse::SpikeNoise noise(kP, 2.0);
-    std::mt19937 rng(kSeed);
+    rsse::SpikeNoise noise(kP, 2.0, rsse::rng_stream_names::gps_spike_x,
+                           rsse::rng_stream_names::gps_spike_y);
+    rsse::RngStreams streams(kSeed);
     const rsse::Observation clean{0.0, 0.0};
 
     int spiked = 0;
     for (int i = 0; i < kSamples; ++i) {
-        if (noise.apply(clean, rng)[0] != 0.0) {
+        if (noise.apply(clean, streams)[0] != 0.0) {
             ++spiked;
         }
     }
@@ -419,13 +452,14 @@ TEST(SpikeNoiseTest, SpikeRateMatchesProbability) {
 // The spiked samples are Gaussian: their standard deviation matches sigma.
 TEST(SpikeNoiseTest, SpikedSamplesMatchSigma) {
     constexpr double kSigma = 2.0;
-    rsse::SpikeNoise noise(0.5, kSigma);
-    std::mt19937 rng(kSeed);
+    rsse::SpikeNoise noise(0.5, kSigma, rsse::rng_stream_names::gps_spike_x,
+                           rsse::rng_stream_names::gps_spike_y);
+    rsse::RngStreams streams(kSeed);
     const rsse::Observation clean{0.0, 0.0};
 
     std::vector<double> errors;
     for (int i = 0; i < kSamples; ++i) {
-        const rsse::Observation obs = noise.apply(clean, rng);
+        const rsse::Observation obs = noise.apply(clean, streams);
         if (obs[0] != 0.0) {
             errors.push_back(obs[0]);
         }
@@ -441,14 +475,15 @@ TEST(SpikeNoiseTest, SpikedSamplesMatchSigma) {
 TEST(SpikeNoiseTest, VarianceMatchesTheory) {
     constexpr double kP = 0.1;
     constexpr double kSigma = 2.0;
-    rsse::SpikeNoise noise(kP, kSigma);
-    std::mt19937 rng(kSeed);
+    rsse::SpikeNoise noise(kP, kSigma, rsse::rng_stream_names::gps_spike_x,
+                           rsse::rng_stream_names::gps_spike_y);
+    rsse::RngStreams streams(kSeed);
     const rsse::Observation clean{0.0, 0.0};
 
     std::vector<double> xs;
     xs.reserve(kSamples);
     for (int i = 0; i < kSamples; ++i) {
-        xs.push_back(noise.apply(clean, rng)[0]);
+        xs.push_back(noise.apply(clean, streams)[0]);
     }
 
     const double sample_std = sample_stddev(xs);
@@ -457,12 +492,13 @@ TEST(SpikeNoiseTest, VarianceMatchesTheory) {
 
 // With p=1 every sample spikes (is never exactly zero).
 TEST(SpikeNoiseTest, AllSamplesSpikeWhenProbabilityIsOne) {
-    rsse::SpikeNoise noise(1.0, 2.0);
-    std::mt19937 rng(kSeed);
+    rsse::SpikeNoise noise(1.0, 2.0, rsse::rng_stream_names::gps_spike_x,
+                           rsse::rng_stream_names::gps_spike_y);
+    rsse::RngStreams streams(kSeed);
     const rsse::Observation clean{0.0, 0.0};
 
     for (int i = 0; i < kSamples; ++i) {
-        const rsse::Observation obs = noise.apply(clean, rng);
+        const rsse::Observation obs = noise.apply(clean, streams);
         EXPECT_NE(obs[0], 0.0);
         EXPECT_NE(obs[1], 0.0);
     }
@@ -472,7 +508,8 @@ TEST(SpikeNoiseTest, AllSamplesSpikeWhenProbabilityIsOne) {
 TEST(SpikeNoiseTest, CovarianceIsProbabilityTimesSigmaSquaredIdentity) {
     constexpr double kP = 0.1;
     constexpr double kSigma = 2.0;
-    rsse::SpikeNoise noise(kP, kSigma);
+    rsse::SpikeNoise noise(kP, kSigma, rsse::rng_stream_names::gps_spike_x,
+                           rsse::rng_stream_names::gps_spike_y);
 
     const Eigen::Matrix2d expected = kP * kSigma * kSigma * Eigen::Matrix2d::Identity();
 
@@ -482,16 +519,26 @@ TEST(SpikeNoiseTest, CovarianceIsProbabilityTimesSigmaSquaredIdentity) {
 // A probability outside [0, 1] is a programming error and is rejected.
 TEST(SpikeNoiseTest, InvalidProbabilityThrows) {
     const double nan = std::numeric_limits<double>::quiet_NaN();
-    EXPECT_THROW(rsse::SpikeNoise(-0.1, 1.0), std::invalid_argument);
-    EXPECT_THROW(rsse::SpikeNoise(1.5, 1.0), std::invalid_argument);
-    EXPECT_THROW(rsse::SpikeNoise(nan, 1.0), std::invalid_argument);
+    EXPECT_THROW(rsse::SpikeNoise(-0.1, 1.0, rsse::rng_stream_names::gps_spike_x,
+                                  rsse::rng_stream_names::gps_spike_y),
+                 std::invalid_argument);
+    EXPECT_THROW(rsse::SpikeNoise(1.5, 1.0, rsse::rng_stream_names::gps_spike_x,
+                                  rsse::rng_stream_names::gps_spike_y),
+                 std::invalid_argument);
+    EXPECT_THROW(rsse::SpikeNoise(nan, 1.0, rsse::rng_stream_names::gps_spike_x,
+                                  rsse::rng_stream_names::gps_spike_y),
+                 std::invalid_argument);
 }
 
 // A negative or NaN sigma is a programming error and is rejected.
 TEST(SpikeNoiseTest, InvalidSigmaThrows) {
     const double nan = std::numeric_limits<double>::quiet_NaN();
-    EXPECT_THROW(rsse::SpikeNoise(0.5, -0.1), std::invalid_argument);
-    EXPECT_THROW(rsse::SpikeNoise(0.5, nan), std::invalid_argument);
+    EXPECT_THROW(rsse::SpikeNoise(0.5, -0.1, rsse::rng_stream_names::gps_spike_x,
+                                  rsse::rng_stream_names::gps_spike_y),
+                 std::invalid_argument);
+    EXPECT_THROW(rsse::SpikeNoise(0.5, nan, rsse::rng_stream_names::gps_spike_x,
+                                  rsse::rng_stream_names::gps_spike_y),
+                 std::invalid_argument);
 }
 
 // --- CompositeNoise ---
@@ -502,8 +549,10 @@ TEST(CompositeNoiseTest, CovarianceIsSumOfComponents) {
     // initializer_list constructor is preferred), so the vector is filled
     // explicitly with moves.
     std::vector<std::unique_ptr<rsse::NoiseModel>> components;
-    components.push_back(std::make_unique<rsse::GaussianNoise>(0.3));
-    components.push_back(std::make_unique<rsse::UniformNoise>(0.6));
+    components.push_back(std::make_unique<rsse::GaussianNoise>(
+        0.3, rsse::rng_stream_names::gps_gaussian_x, rsse::rng_stream_names::gps_gaussian_y));
+    components.push_back(std::make_unique<rsse::UniformNoise>(
+        0.6, rsse::rng_stream_names::gps_uniform_x, rsse::rng_stream_names::gps_uniform_y));
     rsse::CompositeNoise noise(std::move(components));
 
     const Eigen::Matrix2d expected =
@@ -513,41 +562,51 @@ TEST(CompositeNoiseTest, CovarianceIsSumOfComponents) {
 }
 
 // Applying the components in order is equivalent to applying them manually
-// one after another with the same RNG stream.
+// one after another with the same streams (each component draws from its own
+// named streams).
 TEST(CompositeNoiseTest, ApplyChainsComponentsInOrder) {
     const rsse::Observation clean{1.0, -1.0};
     std::vector<std::unique_ptr<rsse::NoiseModel>> components;
-    components.push_back(std::make_unique<rsse::GaussianNoise>(0.5));
-    components.push_back(std::make_unique<rsse::UniformNoise>(0.25));
+    components.push_back(std::make_unique<rsse::GaussianNoise>(
+        0.5, rsse::rng_stream_names::gps_gaussian_x, rsse::rng_stream_names::gps_gaussian_y));
+    components.push_back(std::make_unique<rsse::UniformNoise>(
+        0.25, rsse::rng_stream_names::gps_uniform_x, rsse::rng_stream_names::gps_uniform_y));
     rsse::CompositeNoise composite(std::move(components));
-    std::mt19937 rng_composite(kSeed);
-    const rsse::Observation obs_composite = composite.apply(clean, rng_composite);
+    rsse::RngStreams streams_composite(kSeed);
+    const rsse::Observation obs_composite = composite.apply(clean, streams_composite);
 
-    rsse::GaussianNoise gaussian(0.5);
-    rsse::UniformNoise uniform(0.25);
-    std::mt19937 rng_manual(kSeed);
-    rsse::Observation obs_manual = gaussian.apply(clean, rng_manual);
-    obs_manual = uniform.apply(obs_manual, rng_manual);
+    rsse::GaussianNoise gaussian(0.5, rsse::rng_stream_names::gps_gaussian_x,
+                                 rsse::rng_stream_names::gps_gaussian_y);
+    rsse::UniformNoise uniform(0.25, rsse::rng_stream_names::gps_uniform_x,
+                               rsse::rng_stream_names::gps_uniform_y);
+    rsse::RngStreams streams_manual(kSeed);
+    rsse::Observation obs_manual = gaussian.apply(clean, streams_manual);
+    obs_manual = uniform.apply(obs_manual, streams_manual);
 
     EXPECT_TRUE(obs_composite.isApprox(obs_manual, kTol));
 }
 
-// Two RNGs with the same seed produce identical composite noise.
+// Two RngStreams with the same seed produce identical composite noise.
 TEST(CompositeNoiseTest, SameSeedProducesIdenticalSequence) {
     std::vector<std::unique_ptr<rsse::NoiseModel>> components_a;
-    components_a.push_back(std::make_unique<rsse::GaussianNoise>(0.5));
-    components_a.push_back(std::make_unique<rsse::UniformNoise>(0.25));
+    components_a.push_back(std::make_unique<rsse::GaussianNoise>(
+        0.5, rsse::rng_stream_names::gps_gaussian_x, rsse::rng_stream_names::gps_gaussian_y));
+    components_a.push_back(std::make_unique<rsse::UniformNoise>(
+        0.25, rsse::rng_stream_names::gps_uniform_x, rsse::rng_stream_names::gps_uniform_y));
     rsse::CompositeNoise noise_a(std::move(components_a));
     std::vector<std::unique_ptr<rsse::NoiseModel>> components_b;
-    components_b.push_back(std::make_unique<rsse::GaussianNoise>(0.5));
-    components_b.push_back(std::make_unique<rsse::UniformNoise>(0.25));
+    components_b.push_back(std::make_unique<rsse::GaussianNoise>(
+        0.5, rsse::rng_stream_names::gps_gaussian_x, rsse::rng_stream_names::gps_gaussian_y));
+    components_b.push_back(std::make_unique<rsse::UniformNoise>(
+        0.25, rsse::rng_stream_names::gps_uniform_x, rsse::rng_stream_names::gps_uniform_y));
     rsse::CompositeNoise noise_b(std::move(components_b));
-    std::mt19937 rng_a(kSeed);
-    std::mt19937 rng_b(kSeed);
+    rsse::RngStreams streams_a(kSeed);
+    rsse::RngStreams streams_b(kSeed);
     const rsse::Observation clean{0.0, 0.0};
 
     for (int i = 0; i < 10; ++i) {
-        EXPECT_TRUE(noise_a.apply(clean, rng_a).isApprox(noise_b.apply(clean, rng_b), kTol));
+        EXPECT_TRUE(noise_a.apply(clean, streams_a).isApprox(
+                        noise_b.apply(clean, streams_b), kTol));
     }
 }
 
@@ -565,11 +624,13 @@ TEST(NoiseModelFactoryTest, GaussianOnlyMatchesGaussianNoise) {
     config.sigma = 0.5;
     const std::unique_ptr<rsse::NoiseModel> model = rsse::create_noise_model(config);
 
-    rsse::GaussianNoise reference(0.5);
-    std::mt19937 rng_model(kSeed);
-    std::mt19937 rng_reference(kSeed);
+    rsse::GaussianNoise reference(0.5, rsse::rng_stream_names::gps_gaussian_x,
+                                  rsse::rng_stream_names::gps_gaussian_y);
+    rsse::RngStreams streams_model(kSeed);
+    rsse::RngStreams streams_reference(kSeed);
     const rsse::Observation clean{0.0, 0.0};
-    EXPECT_TRUE(model->apply(clean, rng_model).isApprox(reference.apply(clean, rng_reference), kTol));
+    EXPECT_TRUE(model->apply(clean, streams_model).isApprox(
+                    reference.apply(clean, streams_reference), kTol));
 }
 
 // A uniform-only config produces uniform noise (same seed -> same output).
@@ -579,14 +640,17 @@ TEST(NoiseModelFactoryTest, UniformOnlyMatchesUniformNoise) {
     config.range = 0.25;
     const std::unique_ptr<rsse::NoiseModel> model = rsse::create_noise_model(config);
 
-    rsse::UniformNoise reference(0.25);
-    std::mt19937 rng_model(kSeed);
-    std::mt19937 rng_reference(kSeed);
+    rsse::UniformNoise reference(0.25, rsse::rng_stream_names::gps_uniform_x,
+                                 rsse::rng_stream_names::gps_uniform_y);
+    rsse::RngStreams streams_model(kSeed);
+    rsse::RngStreams streams_reference(kSeed);
     const rsse::Observation clean{0.0, 0.0};
-    EXPECT_TRUE(model->apply(clean, rng_model).isApprox(reference.apply(clean, rng_reference), kTol));
+    EXPECT_TRUE(model->apply(clean, streams_model).isApprox(
+                    reference.apply(clean, streams_reference), kTol));
 }
 
-// Combined types apply the components in listed order (gaussian first).
+// Combined types apply the components in listed order (gaussian first); each
+// component draws from its own named streams.
 TEST(NoiseModelFactoryTest, CombinedTypesApplyInListedOrder) {
     rsse::NoiseConfig config;
     config.types = {"gaussian", "uniform"};
@@ -594,19 +658,21 @@ TEST(NoiseModelFactoryTest, CombinedTypesApplyInListedOrder) {
     config.range = 0.25;
     const std::unique_ptr<rsse::NoiseModel> model = rsse::create_noise_model(config);
 
-    rsse::GaussianNoise gaussian(0.5);
-    rsse::UniformNoise uniform(0.25);
-    std::mt19937 rng_model(kSeed);
-    std::mt19937 rng_reference(kSeed);
+    rsse::GaussianNoise gaussian(0.5, rsse::rng_stream_names::gps_gaussian_x,
+                                 rsse::rng_stream_names::gps_gaussian_y);
+    rsse::UniformNoise uniform(0.25, rsse::rng_stream_names::gps_uniform_x,
+                               rsse::rng_stream_names::gps_uniform_y);
+    rsse::RngStreams streams_model(kSeed);
+    rsse::RngStreams streams_reference(kSeed);
     const rsse::Observation clean{0.0, 0.0};
-    rsse::Observation expected = gaussian.apply(clean, rng_reference);
-    expected = uniform.apply(expected, rng_reference);
-    EXPECT_TRUE(model->apply(clean, rng_model).isApprox(expected, kTol));
+    rsse::Observation expected = gaussian.apply(clean, streams_reference);
+    expected = uniform.apply(expected, streams_reference);
+    EXPECT_TRUE(model->apply(clean, streams_model).isApprox(expected, kTol));
 }
 
-// The listed order changes the noise (it determines the RNG consumption
-// order), so reversed types produce a different observation.
-TEST(NoiseModelFactoryTest, OrderAffectsOutput) {
+// Each component draws from its own named streams, so the listed order no
+// longer affects the noise: reversed types produce the same observation.
+TEST(NoiseModelFactoryTest, OrderDoesNotAffectOutput) {
     rsse::NoiseConfig gu;
     gu.types = {"gaussian", "uniform"};
     gu.sigma = 0.5;
@@ -616,10 +682,11 @@ TEST(NoiseModelFactoryTest, OrderAffectsOutput) {
 
     const std::unique_ptr<rsse::NoiseModel> model_gu = rsse::create_noise_model(gu);
     const std::unique_ptr<rsse::NoiseModel> model_ug = rsse::create_noise_model(ug);
-    std::mt19937 rng_gu(kSeed);
-    std::mt19937 rng_ug(kSeed);
+    rsse::RngStreams streams_gu(kSeed);
+    rsse::RngStreams streams_ug(kSeed);
     const rsse::Observation clean{0.0, 0.0};
-    EXPECT_FALSE(model_gu->apply(clean, rng_gu).isApprox(model_ug->apply(clean, rng_ug), kTol));
+    EXPECT_TRUE(model_gu->apply(clean, streams_gu).isApprox(
+                    model_ug->apply(clean, streams_ug), kTol));
 }
 
 // An unknown noise type is rejected.
@@ -634,6 +701,14 @@ TEST(NoiseModelFactoryTest, EmptyTypesThrows) {
     rsse::NoiseConfig config;
     config.types = {};
     EXPECT_THROW(rsse::create_noise_model(config), std::invalid_argument);
+}
+
+// Duplicate types are rejected: they would share one named stream and
+// silently reintroduce the order-dependence the per-component streams remove.
+TEST(NoiseModelFactoryTest, DuplicateTypesRejected) {
+    rsse::NoiseConfig cfg;
+    cfg.types = {"gaussian", "gaussian"};
+    EXPECT_THROW(rsse::create_noise_model(cfg), std::invalid_argument);
 }
 
 // A negative parameter is rejected (propagated from the component).
@@ -652,15 +727,17 @@ TEST(NoiseModelFactoryTest, SpikeOnlyMatchesSpikeNoise) {
     config.spike_sigma = 2.0;
     const std::unique_ptr<rsse::NoiseModel> model = rsse::create_noise_model(config);
 
-    rsse::SpikeNoise reference(0.1, 2.0);
-    std::mt19937 rng_model(kSeed);
-    std::mt19937 rng_reference(kSeed);
+    rsse::SpikeNoise reference(0.1, 2.0, rsse::rng_stream_names::gps_spike_x,
+                               rsse::rng_stream_names::gps_spike_y);
+    rsse::RngStreams streams_model(kSeed);
+    rsse::RngStreams streams_reference(kSeed);
     const rsse::Observation clean{0.0, 0.0};
-    EXPECT_TRUE(model->apply(clean, rng_model).isApprox(reference.apply(clean, rng_reference), kTol));
+    EXPECT_TRUE(model->apply(clean, streams_model).isApprox(
+                    reference.apply(clean, streams_reference), kTol));
 }
 
-// Combined gaussian+spike types apply the components in listed order
-// (gaussian first), which fixes the RNG consumption order.
+// Combined gaussian+spike types apply the components in listed order; each
+// component draws from its own named streams.
 TEST(NoiseModelFactoryTest, CombinedGaussianSpikeAppliesInListedOrder) {
     rsse::NoiseConfig config;
     config.types = {"gaussian", "spike"};
@@ -669,14 +746,36 @@ TEST(NoiseModelFactoryTest, CombinedGaussianSpikeAppliesInListedOrder) {
     config.spike_sigma = 2.0;
     const std::unique_ptr<rsse::NoiseModel> model = rsse::create_noise_model(config);
 
-    rsse::GaussianNoise gaussian(0.5);
-    rsse::SpikeNoise spike(0.1, 2.0);
-    std::mt19937 rng_model(kSeed);
-    std::mt19937 rng_reference(kSeed);
+    rsse::GaussianNoise gaussian(0.5, rsse::rng_stream_names::gps_gaussian_x,
+                                 rsse::rng_stream_names::gps_gaussian_y);
+    rsse::SpikeNoise spike(0.1, 2.0, rsse::rng_stream_names::gps_spike_x,
+                           rsse::rng_stream_names::gps_spike_y);
+    rsse::RngStreams streams_model(kSeed);
+    rsse::RngStreams streams_reference(kSeed);
     const rsse::Observation clean{0.0, 0.0};
-    rsse::Observation expected = gaussian.apply(clean, rng_reference);
-    expected = spike.apply(expected, rng_reference);
-    EXPECT_TRUE(model->apply(clean, rng_model).isApprox(expected, kTol));
+    rsse::Observation expected = gaussian.apply(clean, streams_reference);
+    expected = spike.apply(expected, streams_reference);
+    EXPECT_TRUE(model->apply(clean, streams_model).isApprox(expected, kTol));
+}
+
+// The realization does not depend on the composition order: with per-component
+// streams, ["gaussian","spike"] and ["spike","gaussian"] produce identical
+// observations (regression: the old shared-RNG CompositeNoise made the listed
+// order fix the RNG consumption order).
+TEST(NoiseModelFactoryTest, CompositionOrderDoesNotAffectRealization) {
+    rsse::NoiseConfig gs;
+    gs.types = {"gaussian", "spike"};
+    gs.sigma = 1.0;
+    gs.spike_probability = 1.0;
+    gs.spike_sigma = 2.0;
+    rsse::NoiseConfig sg = gs;
+    sg.types = {"spike", "gaussian"};
+
+    rsse::RngStreams a(42), b(42);
+    const rsse::Observation clean = rsse::Observation::Zero();
+    const rsse::Observation obs_gs = rsse::create_noise_model(gs)->apply(clean, a);
+    const rsse::Observation obs_sg = rsse::create_noise_model(sg)->apply(clean, b);
+    EXPECT_TRUE(obs_gs.isApprox(obs_sg, 0.0));
 }
 
 // A negative spike parameter is rejected (propagated from the component).

@@ -4,7 +4,6 @@
 #include <cmath>
 #include <cstddef>
 #include <memory>
-#include <random>
 #include <string>
 #include <vector>
 
@@ -59,7 +58,6 @@ public:
     // settings.
     explicit ExperimentRunner(const ExperimentConfig& config)
         : config_(config),
-          gps_rng_(config.simulation.seed),
           rng_streams_(config.simulation.seed),
           gps_noise_(config.sensors.gps.enabled && config.sensors.gps.noise.enabled
                          ? create_noise_model(config.sensors.gps.noise)
@@ -110,7 +108,7 @@ public:
         auto compute_observation = [&]() -> Observation {
             Observation obs = gps_sensor_.observe(simulator_.state());
             if (gps_noise_) {
-                obs = gps_noise_->apply(obs, gps_rng_);
+                obs = gps_noise_->apply(obs, rng_streams_);
             }
             return obs;
         };
@@ -150,7 +148,6 @@ public:
 
 private:
     ExperimentConfig config_;
-    std::mt19937 gps_rng_;  // GPS path keeps its own RNG until Task 3 migrates it
     // Declared before simulator_ on purpose: NoisySimulator holds a
     // non-owning pointer to rng_streams_ and must not outlive it. Seeded
     // from the experiment seed (deliberate behavior preservation).

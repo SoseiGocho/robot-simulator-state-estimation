@@ -2,6 +2,7 @@
 #include "robot_simulator_state_estimation/integrator.hpp"
 #include "robot_simulator_state_estimation/kinematics.hpp"
 #include "robot_simulator_state_estimation/noise_model.hpp"
+#include "robot_simulator_state_estimation/rng_streams.hpp"
 #include "robot_simulator_state_estimation/state_estimator_factory.hpp"
 #include "robot_simulator_state_estimation/type.hpp"
 
@@ -178,7 +179,8 @@ TEST(DeriveObservationCovarianceTest, ExplicitBothComponents) {
 // Neither set + GPS noise present: R = gps_noise->covariance(), no warning.
 TEST(DeriveObservationCovarianceTest, FallbackToGpsNoise) {
     rsse::EstimatorConfig est;  // r_x / r_y unset
-    const rsse::GaussianNoise noise(0.2);  // covariance = 0.04 * I
+    const rsse::GaussianNoise noise(0.2, rsse::rng_stream_names::gps_gaussian_x,
+                                    rsse::rng_stream_names::gps_gaussian_y);  // covariance = 0.04 * I
     std::string warning = "sentinel";
     const Eigen::Matrix2d R = rsse::derive_observation_covariance(est, &noise, warning);
     EXPECT_TRUE(R.isApprox(0.04 * Eigen::Matrix2d::Identity(), 1e-12));
@@ -198,7 +200,8 @@ TEST(DeriveObservationCovarianceTest, FallbackToZero) {
 TEST(DeriveObservationCovarianceTest, PartialRSetsWarning) {
     rsse::EstimatorConfig est;
     est.r_x = 0.5;  // r_y unset
-    const rsse::GaussianNoise noise(0.2);
+    const rsse::GaussianNoise noise(0.2, rsse::rng_stream_names::gps_gaussian_x,
+                                    rsse::rng_stream_names::gps_gaussian_y);
     std::string warning;
     const Eigen::Matrix2d R = rsse::derive_observation_covariance(est, &noise, warning);
     EXPECT_TRUE(R.isApprox(0.04 * Eigen::Matrix2d::Identity(), 1e-12));  // GPS fallback
