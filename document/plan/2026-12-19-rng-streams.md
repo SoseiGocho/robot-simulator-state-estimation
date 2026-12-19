@@ -4,7 +4,7 @@
 
 **Goal:** マスターシードから名前ベースで導出する乱数ストリーム集合 `RngStreams` を導入し、プロセスノイズ・GPS 観測ノイズをコンポーネント×軸粒度の独立ストリームに分離する。
 
-**Architecture:** `rng_streams.hpp` に FNV-1a 64-bit + splitmix64 による決定論的シード導出と、名前→`std::mt19937` の遅延生成マップを所有する `RngStreams` を置く。ノイズモデルは RNG を所有せず、構築時のストリーム名接頭辞と注入された `RngStreams&` から軸別ストリームを描画する。`ExperimentRunner` が唯一の所有者。
+**Architecture:** `rng_streams.hpp` に FNV-1a 64-bit + splitmix64 による決定論的シード導出と、名前→`std::mt19937` の遅延生成マップを所有する `RngStreams` を置く。ノイズモデルは RNG を所有せず、構築時に軸別ストリームのフル名を受け取り、注入された `RngStreams&` から描画する。ストリーム名はすべて `rng_stream_names` のコンパイル時定数（有効なノイズ種別の集合は config.cpp の検証がリテラルで静的に閉じているため網羅列挙可能）で、実行時の文字列合成は行わない。`ExperimentRunner` が唯一の所有者。
 
 **Tech Stack:** C++20, CMake（preset のみ）, GoogleTest
 
@@ -61,16 +61,19 @@ private:
 };
 
 namespace rng_stream_names {
-// プロセスノイズ: フル名（全節がコンパイル時固定）
+// プロセスノイズ（フル名）
 inline constexpr std::string_view process_x = "simulator.process.x";
 inline constexpr std::string_view process_y = "simulator.process.y";
 inline constexpr std::string_view process_theta = "simulator.process.theta";
-// GPS 観測ノイズのベース名。ノイズ種別の節は実行時に config の types から
-// 与えられ、軸の節は axis_x / axis_y を付けて合成する。
-inline constexpr std::string_view gps_noise = "sensor.gps.noise";
-// 軸サフィックス（GPS コンポーネント接頭辞への付加用）
-inline constexpr std::string_view axis_x = ".x";
-inline constexpr std::string_view axis_y = ".y";
+// GPS 観測ノイズ（コンポーネント種別×軸、フル名）。有効な種別の集合は
+// config.cpp の検証とファクトリの分岐がリテラルで静的に閉じているため、
+// 全名を網羅列挙する。実行時の文字列合成は行わない。
+inline constexpr std::string_view gps_gaussian_x = "sensor.gps.noise.gaussian.x";
+inline constexpr std::string_view gps_gaussian_y = "sensor.gps.noise.gaussian.y";
+inline constexpr std::string_view gps_uniform_x = "sensor.gps.noise.uniform.x";
+inline constexpr std::string_view gps_uniform_y = "sensor.gps.noise.uniform.y";
+inline constexpr std::string_view gps_spike_x = "sensor.gps.noise.spike.x";
+inline constexpr std::string_view gps_spike_y = "sensor.gps.noise.spike.y";
 }  // namespace rng_stream_names
 
 }  // namespace robot_simulator_state_estimation
@@ -97,9 +100,12 @@ TEST(RngStreamNames, ConstantsMatchAdoptedNames) {
     EXPECT_EQ(rng_stream_names::process_x, "simulator.process.x");
     EXPECT_EQ(rng_stream_names::process_y, "simulator.process.y");
     EXPECT_EQ(rng_stream_names::process_theta, "simulator.process.theta");
-    EXPECT_EQ(rng_stream_names::gps_noise, "sensor.gps.noise");
-    EXPECT_EQ(rng_stream_names::axis_x, ".x");
-    EXPECT_EQ(rng_stream_names::axis_y, ".y");
+    EXPECT_EQ(rng_stream_names::gps_gaussian_x, "sensor.gps.noise.gaussian.x");
+    EXPECT_EQ(rng_stream_names::gps_gaussian_y, "sensor.gps.noise.gaussian.y");
+    EXPECT_EQ(rng_stream_names::gps_uniform_x, "sensor.gps.noise.uniform.x");
+    EXPECT_EQ(rng_stream_names::gps_uniform_y, "sensor.gps.noise.uniform.y");
+    EXPECT_EQ(rng_stream_names::gps_spike_x, "sensor.gps.noise.spike.x");
+    EXPECT_EQ(rng_stream_names::gps_spike_y, "sensor.gps.noise.spike.y");
 }
 
 TEST(RngStreams, SameMasterAndNameGiveSameSequence) {
@@ -153,7 +159,7 @@ constexpr std::uint64_t splitmix64(std::uint64_t x) {
 }
 ```
 
-`stream(name)` は `std::map<std::string, std::mt19937>` への lazy emplace。`rng_stream_names` の定数（プロセスノイズのフル名・GPS のベース名と軸サフィックス）も同じヘッダに置く。
+`stream(name)` は `std::map<std::string, std::mt19937>` への lazy emplace。`rng_stream_names` のフル名定数 9 本も同じヘッダに置く。
 
 - [ ] **Step 4: ビルドして GREEN を確認する**
 
@@ -249,11 +255,11 @@ git commit -m "[update] Draw process noise from per-axis named RngStreams."
 - Test: `test/test_noise_model.cpp`、`test/test_experiment_runner.cpp`（既存の更新）
 
 **Interfaces:**
-- Consumes: Task 1 の `RngStreams`・`rng_stream_names::gps_noise` / `axis_x` / `axis_y`、Task 2 の `ExperimentRunner::rng_streams_`
+- Consumes: Task 1 の `RngStreams`・GPS フル名定数（`gps_gaussian_x` ほか 6 本）、Task 2 の `ExperimentRunner::rng_streams_`
 - Produces:
   - `NoiseModel::apply(const Observation& clean, RngStreams& streams) const`（`std::mt19937&` を置換）
-  - `GaussianNoise(double sigma, std::string_view stream_prefix)` / `UniformNoise(double range, std::string_view stream_prefix)` / `SpikeNoise(double probability, double sigma, std::string_view stream_prefix)`（接頭辞引数を追加。軸名は `stream_prefix` + `rng_stream_names::axis_x` / `axis_y` — サフィックスは定数を使い、インラインリテラルを書かない。SpikeNoise の coin と normal は同一軸ストリームから描画する）
-  - `create_noise_model(const NoiseConfig& config, std::string_view base_name)`: 各コンポーネント名は `base_name + "." + type`。`types` に重複があれば `std::invalid_argument`（ADR: 同一ストリーム共有による順序依存の再導入防止）
+  - `GaussianNoise(double sigma, std::string_view name_x, std::string_view name_y)` / `UniformNoise(double range, std::string_view name_x, std::string_view name_y)` / `SpikeNoise(double probability, double sigma, std::string_view name_x, std::string_view name_y)`（軸別フル名を取る。文字列合成なし。SpikeNoise の coin と normal は同一軸ストリームから描画する）
+  - `create_noise_model(const NoiseConfig&)`: シグネチャ据え置き。既存の type 分岐が各コンポーネントに `rng_stream_names` の GPS フル名定数を渡す。`types` に重複があれば `std::invalid_argument`（config.cpp の検証層は既に重複を拒否済み — ファクトリ側の検査はプログラムから直接構築する経路の防御。ADR: 同一ストリーム共有による順序依存の再導入防止）
   - `CompositeNoise` はコンポーネントへ `streams` をそのまま転送する（自前のストリーム名を持たない）
 
 - [ ] **Step 1: 失敗するテストを書く**
@@ -264,8 +270,7 @@ git commit -m "[update] Draw process noise from per-axis named RngStreams."
 TEST(CreateNoiseModel, DuplicateTypesRejected) {
     NoiseConfig cfg;
     cfg.types = {"gaussian", "gaussian"};
-    EXPECT_THROW(create_noise_model(cfg, rng_stream_names::gps_noise),
-                 std::invalid_argument);
+    EXPECT_THROW(create_noise_model(cfg), std::invalid_argument);
 }
 
 TEST(GaussianNoise, CompositionOrderDoesNotAffectRealization) {
@@ -276,10 +281,8 @@ TEST(GaussianNoise, CompositionOrderDoesNotAffectRealization) {
     g_spike.sigma = 1.0; g_spike.spike_probability = 1.0; g_spike.spike_sigma = 2.0;
     RngStreams a(42), b(42);
     const Observation clean = Observation::Zero();
-    EXPECT_EQ(create_noise_model(g_only, rng_stream_names::gps_noise)
-                  ->apply(clean, a),
-              create_noise_model(g_spike, rng_stream_names::gps_noise)
-                  ->apply(clean, b));
+    EXPECT_EQ(create_noise_model(g_only)->apply(clean, a),
+              create_noise_model(g_spike)->apply(clean, b));
 }
 ```
 
@@ -299,8 +302,8 @@ Expected: コンパイルエラー（シグネチャ不一致）— valid な RE
 
 - [ ] **Step 3: 実装する**
 
-1. `noise_model.hpp`: 純粋仮想・全コンポーネント・`CompositeNoise`・`create_noise_model` を新シグネチャに変更。各コンポーネントは構築時接頭辞 + `rng_stream_names::axis_x` / `axis_y` から描画。`create_noise_model` は重複 type を検出して `std::invalid_argument`。`CompositeNoise` のコメントから「 listed order fixes the order in which randomness is consumed」を削除し、コンポーネント別ストリーム化を明記。
-2. `experiment_runner.hpp`: `gps_noise_` の構築を `create_noise_model(config.sensors.gps.noise, rng_stream_names::gps_noise)` に変更。`compute_observation` 内の `gps_noise_->apply(obs, gps_rng_)` → `gps_noise_->apply(obs, rng_streams_)`。メンバ `gps_rng_` とその初期化・寿命注释を削除。
+1. `noise_model.hpp`: 純粋仮想・全コンポーネント・`CompositeNoise` を新シグネチャに変更。各コンポーネントは構築時与えられた軸別フル名（`name_x_` / `name_y_`）から描画。`create_noise_model` の既存 type 分岐で各コンポーネントに `rng_stream_names` の GPS フル名定数を渡し、重複 type を検出して `std::invalid_argument`。`CompositeNoise` のコメントから「 listed order fixes the order in which randomness is consumed」を削除し、コンポーネント別ストリーム化を明記。
+2. `experiment_runner.hpp`: `gps_noise_` の構築を `create_noise_model(config.sensors.gps.noise)` に変更（シグネチャ据え置きのため呼び出し形は不変）。`compute_observation` 内の `gps_noise_->apply(obs, gps_rng_)` → `gps_noise_->apply(obs, rng_streams_)`。メンバ `gps_rng_` とその初期化・寿命注释を削除。
 3. 他呼び出し箇所（テスト含む）を grep で全て新シグネチャに更新: `grep -rn "create_noise_model\|->apply(" test/ include/ library/ source/`
 
 - [ ] **Step 4: ビルドして GREEN を確認する**
