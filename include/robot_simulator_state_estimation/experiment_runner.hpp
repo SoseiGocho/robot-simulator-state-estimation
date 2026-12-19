@@ -17,6 +17,7 @@
 #include "robot_simulator_state_estimation/noisy_simulator.hpp"
 #include "robot_simulator_state_estimation/observation_schedule.hpp"
 #include "robot_simulator_state_estimation/process_noise.hpp"
+#include "robot_simulator_state_estimation/rng_streams.hpp"
 #include "robot_simulator_state_estimation/state_estimator.hpp"
 #include "robot_simulator_state_estimation/state_estimator_factory.hpp"
 #include "robot_simulator_state_estimation/type.hpp"
@@ -45,7 +46,7 @@ struct ExperimentResult {
 // backward-compatible extension.
 //
 // Not copyable or movable: the members include unique_ptrs, and the
-// NoisySimulator holds a non-owning pointer to process_rng_, which must
+// NoisySimulator holds a non-owning pointer to rng_streams_, which must
 // outlive it.
 class ExperimentRunner {
 public:
@@ -58,8 +59,8 @@ public:
     // settings.
     explicit ExperimentRunner(const ExperimentConfig& config)
         : config_(config),
-          process_rng_(config.simulation.seed),
           gps_rng_(config.simulation.seed),
+          rng_streams_(config.simulation.seed),
           gps_noise_(config.sensors.gps.enabled && config.sensors.gps.noise.enabled
                          ? create_noise_model(config.sensors.gps.noise)
                          : nullptr),
@@ -70,7 +71,7 @@ public:
                      config.process_noise.enabled
                          ? create_process_noise_model(config.process_noise)
                          : nullptr,
-                     process_rng_,
+                     rng_streams_,
                      create_integrator(config.simulation.integrator,
                                        std::make_unique<UnicycleKinematics>())),
           estimator_(nullptr) {
@@ -90,8 +91,8 @@ public:
     ExperimentRunner(ExperimentRunner&&) = delete;
     ExperimentRunner& operator=(ExperimentRunner&&) = delete;
 
-    // Runs the experiment once and returns all recorded data. Both RNGs are
-    // owned by this runner and seeded from config.simulation.seed, so two
+    // Runs the experiment once and returns all recorded data. All randomness
+    // is owned by this runner and seeded from config.simulation.seed, so two
     // runners built from the same config produce identical results.
     ExperimentResult run() {
         ExperimentResult result;
@@ -149,11 +150,11 @@ public:
 
 private:
     ExperimentConfig config_;
+    std::mt19937 gps_rng_;  // GPS path keeps its own RNG until Task 3 migrates it
     // Declared before simulator_ on purpose: NoisySimulator holds a
-    // non-owning pointer to process_rng_ and must not outlive it. Both RNGs
-    // are seeded from the experiment seed (deliberate behavior preservation).
-    std::mt19937 process_rng_;
-    std::mt19937 gps_rng_;
+    // non-owning pointer to rng_streams_ and must not outlive it. Seeded
+    // from the experiment seed (deliberate behavior preservation).
+    RngStreams rng_streams_;
     std::unique_ptr<NoiseModel> gps_noise_;  // null when GPS noise is disabled
     std::unique_ptr<ObservationSchedule> gps_schedule_;  // null when GPS is disabled
     GpsSensor gps_sensor_;

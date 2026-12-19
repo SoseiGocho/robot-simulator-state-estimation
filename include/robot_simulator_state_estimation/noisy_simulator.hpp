@@ -2,11 +2,11 @@
 #define ROBOT_SIMULATOR_STATE_ESTIMATION_NOISY_SIMULATOR_HPP
 
 #include <memory>
-#include <random>
 
 #include "robot_simulator_state_estimation/angle.hpp"
 #include "robot_simulator_state_estimation/integrator.hpp"
 #include "robot_simulator_state_estimation/process_noise.hpp"
+#include "robot_simulator_state_estimation/rng_streams.hpp"
 #include "robot_simulator_state_estimation/simulator.hpp"
 #include "robot_simulator_state_estimation/type.hpp"
 
@@ -20,23 +20,23 @@ namespace robot_simulator_state_estimation {
 class NoisySimulator {
 public:
     // `process_noise` may be null (disabled), in which case no perturbation
-    // is applied and the trajectory matches Simulator exactly. `rng` is not
-    // owned; it must outlive this object. Ownership of `integrator` is
+    // is applied and the trajectory matches Simulator exactly. `streams` is
+    // not owned; it must outlive this object. Ownership of `integrator` is
     // transferred to the underlying Simulator; the default ExactIntegrator
     // preserves the behavior of existing 4-argument calls.
     explicit NoisySimulator(const SimulationConfig& config, const State& initial_state,
                             std::unique_ptr<ProcessNoiseModel> process_noise,
-                            std::mt19937& rng,
+                            RngStreams& streams,
                             std::unique_ptr<Integrator> integrator = std::make_unique<ExactIntegrator>())
         : simulator_(config, initial_state, std::move(integrator)),
           dt_(config.dt),
           process_noise_(std::move(process_noise)),
-          rng_(&rng) {}
+          streams_(&streams) {}
 
     void step(const Control& control) {
         simulator_.step(control);  // deterministic transition
         if (process_noise_) {
-            State perturbed = process_noise_->apply(simulator_.state(), dt_, *rng_);
+            State perturbed = process_noise_->apply(simulator_.state(), dt_, *streams_);
             perturbed[2] = detail::normalize_angle(perturbed[2]);
             simulator_.set_state(perturbed);  // feedback write-back
         }
@@ -48,7 +48,7 @@ private:
     Simulator simulator_;
     double dt_;
     std::unique_ptr<ProcessNoiseModel> process_noise_;
-    std::mt19937* rng_;  // not owned; the caller guarantees it outlives this object
+    RngStreams* streams_;  // not owned; the caller guarantees it outlives this object
 };
 
 }  // namespace robot_simulator_state_estimation

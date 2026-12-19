@@ -1,4 +1,5 @@
 #include "robot_simulator_state_estimation/process_noise.hpp"
+#include "robot_simulator_state_estimation/rng_streams.hpp"
 #include "robot_simulator_state_estimation/type.hpp"
 
 #include <Eigen/Dense>
@@ -40,16 +41,18 @@ double sample_stddev(const std::vector<double>& values) {
 // Zero sigmas leave the state unchanged and draw no randomness.
 TEST(GaussianProcessNoiseTest, ZeroSigmasAreNoOp) {
     rsse::GaussianProcessNoise noise(0.0, 0.0, 0.0);
-    std::mt19937 rng_a(kSeed);
-    std::mt19937 rng_b(kSeed);
+    rsse::RngStreams streams(kSeed);
     const rsse::State state{1.0, -2.0, 0.5};
 
-    const rsse::State out = noise.apply(state, kDt, rng_a);
+    const rsse::State out = noise.apply(state, kDt, streams);
     EXPECT_TRUE(rsse::State(out).isApprox(state, kTol));
-    // No randomness consumed: rng_a still matches a fresh rng_b.
+    // No randomness consumed: the named streams still match a fresh set's
+    // first draws.
+    rsse::RngStreams fresh(kSeed);
     std::normal_distribution<double> dist_a(0.0, 1.0);
     std::normal_distribution<double> dist_b(0.0, 1.0);
-    EXPECT_DOUBLE_EQ(dist_a(rng_a), dist_b(rng_b));
+    EXPECT_DOUBLE_EQ(dist_a(streams.stream(rsse::rng_stream_names::process_x)),
+                     dist_b(fresh.stream(rsse::rng_stream_names::process_x)));
 }
 
 // Covariance is diag(sigma_x^2*dt, sigma_y^2*dt, sigma_theta^2*dt).
@@ -61,16 +64,16 @@ TEST(GaussianProcessNoiseTest, CovarianceIsDiagonalSigmaSquaredTimesDt) {
     EXPECT_TRUE(noise.covariance(dt).isApprox(expected, kTol));
 }
 
-// Two RNGs with the same seed produce identical perturbations.
+// Two stream sets with the same seed produce identical perturbations.
 TEST(GaussianProcessNoiseTest, SameSeedReproduces) {
     rsse::GaussianProcessNoise noise(0.1, 0.2, 0.3);
-    std::mt19937 rng_a(kSeed);
-    std::mt19937 rng_b(kSeed);
+    rsse::RngStreams streams_a(kSeed);
+    rsse::RngStreams streams_b(kSeed);
     const rsse::State state{1.0, -2.0, 0.5};
 
     for (int i = 0; i < 10; ++i) {
-        const rsse::State out_a = noise.apply(state, kDt, rng_a);
-        const rsse::State out_b = noise.apply(state, kDt, rng_b);
+        const rsse::State out_a = noise.apply(state, kDt, streams_a);
+        const rsse::State out_b = noise.apply(state, kDt, streams_b);
         EXPECT_TRUE(out_a.isApprox(out_b, kTol));
     }
 }
@@ -78,14 +81,14 @@ TEST(GaussianProcessNoiseTest, SameSeedReproduces) {
 // Different seeds produce different perturbations.
 TEST(GaussianProcessNoiseTest, DifferentSeedsDiffer) {
     rsse::GaussianProcessNoise noise(0.1, 0.2, 0.3);
-    std::mt19937 rng_a(1u);
-    std::mt19937 rng_b(2u);
+    rsse::RngStreams streams_a(1u);
+    rsse::RngStreams streams_b(2u);
     const rsse::State state{0.0, 0.0, 0.0};
 
     bool any_differs = false;
     for (int i = 0; i < 10 && !any_differs; ++i) {
-        const rsse::State out_a = noise.apply(state, kDt, rng_a);
-        const rsse::State out_b = noise.apply(state, kDt, rng_b);
+        const rsse::State out_a = noise.apply(state, kDt, streams_a);
+        const rsse::State out_b = noise.apply(state, kDt, streams_b);
         any_differs = !out_a.isApprox(out_b, kTol);
     }
     EXPECT_TRUE(any_differs);
@@ -98,7 +101,7 @@ TEST(GaussianProcessNoiseTest, PerComponentStdMatches) {
     constexpr double kSigmaY = 0.2;
     constexpr double kSigmaTheta = 0.3;
     rsse::GaussianProcessNoise noise(kSigmaX, kSigmaY, kSigmaTheta);
-    std::mt19937 rng(kSeed);
+    rsse::RngStreams streams(kSeed);
 
     std::vector<double> xs;
     std::vector<double> ys;
@@ -107,7 +110,7 @@ TEST(GaussianProcessNoiseTest, PerComponentStdMatches) {
     ys.reserve(kSamples);
     thetas.reserve(kSamples);
     for (int i = 0; i < kSamples; ++i) {
-        const rsse::State out = noise.apply(rsse::State::Zero(), kDt, rng);
+        const rsse::State out = noise.apply(rsse::State::Zero(), kDt, streams);
         xs.push_back(out[0]);
         ys.push_back(out[1]);
         thetas.push_back(out[2]);
@@ -122,28 +125,48 @@ TEST(GaussianProcessNoiseTest, PerComponentStdMatches) {
     EXPECT_NEAR(sample_stddev(thetas), std_theta, 0.05 * std_theta);
 }
 
-// Components consume randomness in the fixed order x -> y -> theta (the
-// behavior contract, for cross-version reproducibility of saved data): each
-// component's perturbation equals the corresponding sequential draw from a
-// fresh RNG, with one distribution per component.
-TEST(GaussianProcessNoiseTest, DrawOrderIsXThenYThenTheta) {
+// Each component draws from its own named stream (process_x / process_y /
+// process_theta), so a component's perturbation equals the corresponding
+// sequential draw from that stream alone, independent of the other axes.
+TEST(GaussianProcessNoiseTest, EachAxisDrawsFromItsOwnNamedStream) {
     constexpr double kSigmaX = 0.1;
     constexpr double kSigmaY = 0.2;
     constexpr double kSigmaTheta = 0.3;
     rsse::GaussianProcessNoise noise(kSigmaX, kSigmaY, kSigmaTheta);
-    std::mt19937 rng(kSeed);
+    rsse::RngStreams streams(kSeed);
     const rsse::State state{1.0, -2.0, 0.5};
 
-    const rsse::State out = noise.apply(state, kDt, rng);
+    const rsse::State out = noise.apply(state, kDt, streams);
 
-    // Mirror the contract with a fresh RNG: draw x, then y, then theta.
-    std::mt19937 fresh(kSeed);
+    // Mirror the contract with a fresh stream set: draw each axis from its
+    // own named stream.
+    rsse::RngStreams fresh(kSeed);
     std::normal_distribution<double> dist_x(0.0, kSigmaX * std::sqrt(kDt));
     std::normal_distribution<double> dist_y(0.0, kSigmaY * std::sqrt(kDt));
     std::normal_distribution<double> dist_theta(0.0, kSigmaTheta * std::sqrt(kDt));
-    EXPECT_DOUBLE_EQ(out[0], state[0] + dist_x(fresh));
-    EXPECT_DOUBLE_EQ(out[1], state[1] + dist_y(fresh));
-    EXPECT_DOUBLE_EQ(out[2], state[2] + dist_theta(fresh));
+    EXPECT_DOUBLE_EQ(out[0], state[0] + dist_x(fresh.stream(rsse::rng_stream_names::process_x)));
+    EXPECT_DOUBLE_EQ(out[1], state[1] + dist_y(fresh.stream(rsse::rng_stream_names::process_y)));
+    EXPECT_DOUBLE_EQ(out[2], state[2] + dist_theta(fresh.stream(rsse::rng_stream_names::process_theta)));
+}
+
+// Only the x sigma is active: the y/theta streams are never drawn from, so
+// their components stay exactly at the input value.
+TEST(GaussianProcessNoise, PerAxisStreamsAreIndependent) {
+    rsse::RngStreams streams(42);
+    rsse::GaussianProcessNoise noise(1.0, 0.0, 0.0);
+    const rsse::State s = rsse::State::Zero();
+    const rsse::State p1 = noise.apply(s, 0.1, streams);
+    EXPECT_NE(p1[0], 0.0);
+    EXPECT_EQ(p1[1], 0.0);
+    EXPECT_EQ(p1[2], 0.0);
+}
+
+// Two stream sets built from the same master seed give identical results.
+TEST(GaussianProcessNoise, SameSeedSameStreamsReproducible) {
+    rsse::RngStreams a(42), b(42);
+    rsse::GaussianProcessNoise noise(0.5, 0.5, 0.1);
+    const rsse::State s = rsse::State::Zero();
+    EXPECT_EQ(noise.apply(s, 0.1, a), noise.apply(s, 0.1, b));
 }
 
 // A negative or NaN sigma is a programming error and is rejected (per
