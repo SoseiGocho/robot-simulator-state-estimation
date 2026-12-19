@@ -18,5 +18,6 @@
 !/test_noisy_simulator.cpp
 !/test_observation_schedule.cpp
 !/test_process_noise.cpp
+!/test_rng_streams.cpp
 !/test_simulator.cpp
 

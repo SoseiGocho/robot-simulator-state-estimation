@@ -207,3 +207,18 @@ add_test(
     NAME test_integrator
     COMMAND test_integrator
 )
+
+add_executable(test_rng_streams
+    test_rng_streams.cpp
+)
+
+target_link_libraries(test_rng_streams
+    PRIVATE
+        robot_simulator_state_estimation_lib
+        GTest::gtest_main
+)
+
+add_test(
+    NAME test_rng_streams
+    COMMAND test_rng_streams
+)

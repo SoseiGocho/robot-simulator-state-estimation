@@ -15,6 +15,7 @@
 !/noisy_simulator.hpp
 !/observation_schedule.hpp
 !/process_noise.hpp
+!/rng_streams.hpp
 !/simulator.hpp
 !/state_estimator.hpp
 !/state_estimator_factory.hpp
