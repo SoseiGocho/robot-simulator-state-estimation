@@ -7,6 +7,7 @@
 #include <random>
 #include <stdexcept>
 
+#include "robot_simulator_state_estimation/rng_streams.hpp"
 #include "robot_simulator_state_estimation/type.hpp"
 
 namespace robot_simulator_state_estimation {
@@ -15,14 +16,14 @@ namespace robot_simulator_state_estimation {
 // state after a deterministic transition; it is applied externally (e.g. by
 // NoisySimulator) rather than inside the simulator, so the simulator stays
 // deterministic and the noise can be swapped per experiment. All randomness
-// comes from `rng`, so implementations are stateless with respect to the
-// state.
+// comes from the injected `RngStreams`, so implementations are stateless with
+// respect to the state.
 class ProcessNoiseModel {
 public:
     virtual ~ProcessNoiseModel() = default;
 
-    // Returns `state` perturbed by one noise sample drawn from `rng`.
-    virtual State apply(const State& state, double dt, std::mt19937& rng) const = 0;
+    // Returns `state` perturbed by one noise sample drawn from `streams`.
+    virtual State apply(const State& state, double dt, RngStreams& streams) const = 0;
 
     // Covariance of the added noise over one step of length `dt`. State
     // estimators use this as the process-noise matrix (Q).
@@ -33,8 +34,9 @@ public:
 // N(0, sigma^2 * dt) perturbation to each component of the state. The sigmas
 // are continuous-time noise spectral densities, so the per-step standard
 // deviation is sigma * sqrt(dt). A sigma of 0 leaves that component unchanged
-// and draws no randomness. Components are perturbed in the order x -> y ->
-// theta, which fixes the order in which randomness is consumed from the RNG.
+// and draws no randomness. Each axis draws from its own named stream
+// (rng_stream_names::process_x / process_y / process_theta), so perturbing
+// one axis never affects another axis's realization.
 class GaussianProcessNoise final : public ProcessNoiseModel {
 public:
     // Each sigma is a continuous-time noise spectral density and must be
@@ -53,21 +55,21 @@ public:
         }
     }
 
-    State apply(const State& state, double dt, std::mt19937& rng) const override {
+    State apply(const State& state, double dt, RngStreams& streams) const override {
         State perturbed = state;
         // std::normal_distribution requires a positive standard deviation,
         // so each distribution is only constructed when its sigma > 0.
         if (sigma_x_ > 0.0) {
             std::normal_distribution<double> dist(0.0, sigma_x_ * std::sqrt(dt));
-            perturbed[0] += dist(rng);
+            perturbed[0] += dist(streams.stream(rng_stream_names::process_x));
         }
         if (sigma_y_ > 0.0) {
             std::normal_distribution<double> dist(0.0, sigma_y_ * std::sqrt(dt));
-            perturbed[1] += dist(rng);
+            perturbed[1] += dist(streams.stream(rng_stream_names::process_y));
         }
         if (sigma_theta_ > 0.0) {
             std::normal_distribution<double> dist(0.0, sigma_theta_ * std::sqrt(dt));
-            perturbed[2] += dist(rng);
+            perturbed[2] += dist(streams.stream(rng_stream_names::process_theta));
         }
         return perturbed;
     }

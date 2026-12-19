@@ -2,6 +2,7 @@
 #include "robot_simulator_state_estimation/kinematics.hpp"
 #include "robot_simulator_state_estimation/noisy_simulator.hpp"
 #include "robot_simulator_state_estimation/process_noise.hpp"
+#include "robot_simulator_state_estimation/rng_streams.hpp"
 #include "robot_simulator_state_estimation/simulator.hpp"
 #include "robot_simulator_state_estimation/type.hpp"
 
@@ -24,8 +25,8 @@ constexpr double kPi = 3.14159265358979323846;
 TEST(NoisySimulatorTest, NullNoiseMatchesSimulator) {
     const rsse::SimulationConfig sim_cfg;  // dt=0.01, duration=10, seed=42
     rsse::Simulator ref(sim_cfg);
-    std::mt19937 rng(42);
-    rsse::NoisySimulator noisy(sim_cfg, rsse::State::Zero(), nullptr, rng);
+    rsse::RngStreams streams(42);
+    rsse::NoisySimulator noisy(sim_cfg, rsse::State::Zero(), nullptr, streams);
     const rsse::Control u{1.0, 0.2};
     for (int k = 0; k < 100; ++k) {
         ref.step(u);
@@ -41,14 +42,14 @@ TEST(NoisySimulatorTest, NoiseIsReproducibleAndPerturbs) {
     const rsse::Control u{1.0, 0.2};
 
     rsse::Simulator ref(sim_cfg);
-    std::mt19937 rng_a(42);
+    rsse::RngStreams streams_a(42);
     rsse::NoisySimulator noisy_a(sim_cfg, rsse::State::Zero(),
                                  std::make_unique<rsse::GaussianProcessNoise>(0.5, 0.5, 0.5),
-                                 rng_a);
-    std::mt19937 rng_b(42);
+                                 streams_a);
+    rsse::RngStreams streams_b(42);
     rsse::NoisySimulator noisy_b(sim_cfg, rsse::State::Zero(),
                                  std::make_unique<rsse::GaussianProcessNoise>(0.5, 0.5, 0.5),
-                                 rng_b);
+                                 streams_b);
 
     bool differs_from_deterministic = false;
     for (int k = 0; k < 100; ++k) {
@@ -66,11 +67,11 @@ TEST(NoisySimulatorTest, NoiseIsReproducibleAndPerturbs) {
 // Theta stays wrapped into [-pi, pi] even when process noise pushes it past.
 TEST(NoisySimulatorTest, ThetaStaysWrapped) {
     const rsse::SimulationConfig sim_cfg;  // dt=0.01
-    std::mt19937 rng(42);
+    rsse::RngStreams streams(42);
     // A large sigma_theta makes theta jump past +-pi frequently.
     rsse::NoisySimulator noisy(sim_cfg, rsse::State::Zero(),
                                std::make_unique<rsse::GaussianProcessNoise>(0.0, 0.0, 5.0),
-                               rng);
+                               streams);
     const rsse::Control u{1.0, 0.2};
     double prev_theta = 0.0;  // initial theta of State::Zero()
     int wrap_events = 0;
@@ -94,21 +95,23 @@ TEST(NoisySimulatorTest, ThetaStaysWrapped) {
 TEST(NoisySimulatorTest, ZeroSigmasStayDeterministic) {
     const rsse::SimulationConfig sim_cfg;
     rsse::Simulator ref(sim_cfg);
-    std::mt19937 rng(42);
+    rsse::RngStreams streams(42);
     rsse::NoisySimulator noisy(sim_cfg, rsse::State::Zero(),
                                std::make_unique<rsse::GaussianProcessNoise>(0.0, 0.0, 0.0),
-                               rng);
+                               streams);
     const rsse::Control u{1.0, 0.2};
     for (int k = 0; k < 100; ++k) {
         ref.step(u);
         noisy.step(u);
         EXPECT_TRUE(noisy.state().isApprox(ref.state(), kTol));
     }
-    // No randomness was consumed: rng still matches a fresh RNG's first draw.
+    // No randomness was consumed: the named streams still match a fresh
+    // stream set's first draws.
     std::normal_distribution<double> dist_a(0.0, 1.0);
     std::normal_distribution<double> dist_b(0.0, 1.0);
-    std::mt19937 fresh(42);
-    EXPECT_DOUBLE_EQ(dist_a(rng), dist_b(fresh));
+    rsse::RngStreams fresh(42);
+    EXPECT_DOUBLE_EQ(dist_a(streams.stream(rsse::rng_stream_names::process_x)),
+                     dist_b(fresh.stream(rsse::rng_stream_names::process_x)));
 }
 
 // An injected integrator drives the trajectory: with a null process-noise
@@ -118,8 +121,8 @@ TEST(NoisySimulatorTest, ZeroSigmasStayDeterministic) {
 TEST(NoisySimulatorTest, InjectedIntegratorDrivesTrajectory) {
     rsse::SimulationConfig cfg;
     cfg.dt = 0.5;
-    std::mt19937 rng(42);  // unused with null process noise; required by ctor
-    rsse::NoisySimulator noisy(cfg, rsse::State::Zero(), nullptr, rng,
+    rsse::RngStreams streams(42);  // unused with null process noise; required by ctor
+    rsse::NoisySimulator noisy(cfg, rsse::State::Zero(), nullptr, streams,
                                std::make_unique<rsse::EulerIntegrator>(
                                    std::make_unique<rsse::UnicycleKinematics>()));
     rsse::Simulator euler_ref(cfg, rsse::State::Zero(),
