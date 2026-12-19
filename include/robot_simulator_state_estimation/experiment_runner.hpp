@@ -150,7 +150,8 @@ private:
     ExperimentConfig config_;
     // Declared before simulator_ on purpose: NoisySimulator holds a
     // non-owning pointer to rng_streams_ and must not outlive it. Seeded
-    // from the experiment seed (deliberate behavior preservation).
+    // from the experiment seed; realized noise values change relative to
+    // pre-RngStreams runs (ADR 2026-12-19, Decision 5).
     RngStreams rng_streams_;
     std::unique_ptr<NoiseModel> gps_noise_;  // null when GPS noise is disabled
     std::unique_ptr<ObservationSchedule> gps_schedule_;  // null when GPS is disabled
