@@ -43,6 +43,19 @@ struct EstimateSample {
 // Returns true on success, false on failure (for example when the file cannot be opened).
 bool write_estimate_csv(const std::string& path, const std::vector<EstimateSample>& samples);
 
+// A single recorded metric sample: the simulation time, the position
+// Euclidean distance [m], and the wrapped theta error [rad].
+struct MetricSample {
+    double time;
+    double distance;
+    double theta_error;
+};
+
+// Serialize metrics to a headered CSV file with the header
+// "time,distance,theta_error". An existing file at `path` is overwritten.
+// Returns true on success, false on failure (for example when the file cannot be opened).
+bool write_metric_csv(const std::string& path, const std::vector<MetricSample>& samples);
+
 }
 
 #endif
