@@ -25,8 +25,10 @@ public:
     // Returns `state` perturbed by one noise sample drawn from `streams`.
     virtual State apply(const State& state, double dt, RngStreams& streams) const = 0;
 
-    // Covariance of the added noise over one step of length `dt`. State
-    // estimators use this as the process-noise matrix (Q).
+    // Covariance of the added noise over one step of length `dt` (the true
+    // second moment of the perturbation). State estimators do NOT consume this:
+    // they take an independent process-noise spectral density (estimator.q_*)
+    // so that filter/true-noise mismatch experiments remain possible.
     virtual Eigen::Matrix3d covariance(double dt) const = 0;
 };
 
