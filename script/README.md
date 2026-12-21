@@ -21,6 +21,7 @@ uv run run_experiment.py --duration 20 --seed 7
 | `output.csv` | 軌跡（シミュレーターの標準出力） |
 | `gps.csv` | GPS 観測値 |
 | `estimate.csv` | 推定値（推定器が有効かつ `--estimator-out csv` の時に書き込まれる。`time,est_x,est_y,est_theta`） |
+| `metrics.csv` | 推定誤差指標（推定器が有効かつ `--metrics-out csv` の時に書き込まれる。`time,distance,theta_error`） |
 | `config.json` | 有効な設定（既定値 ← ベース設定 ← CLI 上書きのマージ結果。常に保存） |
 | `run.log` | 実行コマンドと stdout / stderr |
 
@@ -64,9 +65,10 @@ uv run run_experiment.py --duration 20 --seed 7
 | `--estimator-p0-y` | 初期推定誤差の標準偏差 y [m] |
 | `--estimator-p0-theta` | 初期推定誤差の標準偏差 theta [rad] |
 | `--estimator-out` | 推定値の出力形式 (`csv` / `none`) |
+| `--metrics-out` | 推定誤差指標の出力形式 (`csv` / `none`) |
 | `--runs-dir` | 実行結果の保存先ディレクトリ（既定: `runs`） |
 
-出力パス（`--output` / `--gps-output` / `--estimator-output`）はランナーが実行ディレクトリへ強制します。
+出力パス（`--output` / `--gps-output` / `--estimator-output` / `--metrics-output`）はランナーが実行ディレクトリへ強制します。
 
 ## 軌跡のプロット
 

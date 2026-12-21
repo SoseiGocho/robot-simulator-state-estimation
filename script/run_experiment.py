@@ -3,10 +3,10 @@
 
 Each invocation creates a directory named with the current timestamp under
 ``runs/`` (configurable via ``--runs-dir``). The simulator's trajectory CSV,
-GPS observation CSV, and (when the estimator is enabled) estimate CSV are
-written into that directory, together with a log of the command and its
-output. The effective configuration (base config file merged with CLI
-overrides) is always saved as ``config.json`` for reproducibility.
+GPS observation CSV, and (when the estimator is enabled) estimate CSV and
+metrics CSV are written into that directory, together with a log of the
+command and its output. The effective configuration (base config file merged
+with CLI overrides) is always saved as ``config.json`` for reproducibility.
 """
 from __future__ import annotations
 
@@ -32,6 +32,10 @@ DEFAULT_CONFIG: dict = {
     "output": {
         "format": "csv",
         "path": "output.csv",
+    },
+    "metrics": {
+        "format": "csv",
+        "path": "metrics.csv",
     },
     "process_noise": {
         "enabled": False,
@@ -229,6 +233,10 @@ def build_effective_config(args: argparse.Namespace) -> dict:
     if args.estimator_out is not None:
         est_out["format"] = args.estimator_out
 
+    metrics = config.setdefault("metrics", {})
+    if args.metrics_out is not None:
+        metrics["format"] = args.metrics_out
+
     # Drop parameters whose type is not listed, so the saved config can be
     # re-run through the C++ parser (which checks key presence vs. types).
     return prune_inactive_noise_params(config)
@@ -309,12 +317,17 @@ def build_command(binary: Path, args: argparse.Namespace, run_dir: Path) -> list
         cmd.extend(["--estimator-p0-theta", str(args.estimator_p0_theta)])
     if args.estimator_out is not None:
         cmd.extend(["--estimator-out", args.estimator_out])
+    if args.metrics_out is not None:
+        cmd.extend(["--metrics-out", args.metrics_out])
     # Force CSV output into the run directory (overrides config file values).
     cmd.extend(["--output", str(run_dir / "output.csv")])
     cmd.extend(["--gps-output", str(run_dir / "gps.csv")])
     # The estimator output path is not a runner flag; force it like the two
     # above (harmless when the estimator is disabled).
     cmd.extend(["--estimator-output", str(run_dir / "estimate.csv")])
+    # Same for the metrics output path (harmless when the estimator is
+    # disabled: no metrics are computed then).
+    cmd.extend(["--metrics-output", str(run_dir / "metrics.csv")])
     return cmd
 
 
@@ -379,6 +392,8 @@ def main(argv=None) -> int:
                         help="Initial estimate std for theta [rad]")
     parser.add_argument("--estimator-out", choices=["csv", "none"],
                         help="Write estimate CSV output")
+    parser.add_argument("--metrics-out", choices=["csv", "none"],
+                        help="Write metrics CSV output")
     parser.add_argument(
         "--runs-dir",
         default=None,
