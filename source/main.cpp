@@ -595,6 +595,7 @@ int main(int argc, char** argv) {
     std::vector<rsse::MetricSample> metric_samples;
     rsse::MetricSummary metric_summary{0.0, 0.0};
     if (config.estimator.enabled) {
+        // No try/catch: ExperimentRunner guarantees equal-length estimates when enabled.
         metric_samples = rsse::compute_metrics(result.trajectory, result.estimates);
         metric_summary = rsse::compute_metric_summary(metric_samples);
         if (config.metrics.write_csv) {

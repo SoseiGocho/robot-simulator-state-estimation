@@ -140,7 +140,7 @@ TEST(CsvWriterTest, WriteEstimateCsv) {
 // write_metric_csv writes the header "time,distance,theta_error" and one
 // row per sample.
 TEST(CsvWriterTest, WriteMetricCsv) {
-    const std::string path = "/tmp/opencode/test_csv_writer_metrics.csv";
+    const std::string path = "test_csv_writer_metrics.csv";
 
     const std::vector<rsse::MetricSample> samples = {
         {0.0, 5.0, 1.570796},
@@ -160,8 +160,12 @@ TEST(CsvWriterTest, WriteMetricCsv) {
     ASSERT_TRUE(std::getline(ifs, first_row));
     EXPECT_EQ(first_row, "0.000000,5.000000,1.570796");
 
-    // first_row was consumed above, so the count starts at 1.
-    long data_lines = 1;
+    std::string second_row;
+    ASSERT_TRUE(std::getline(ifs, second_row));
+    EXPECT_EQ(second_row, "0.100000,2.500000,-3.141593");
+
+    // first_row and second_row were consumed above, so the count starts at 2.
+    long data_lines = 2;
     std::string line;
     while (std::getline(ifs, line)) {
         if (!line.empty()) {
@@ -175,7 +179,7 @@ TEST(CsvWriterTest, WriteMetricCsv) {
 
 // An empty sample list still writes the header.
 TEST(CsvWriterTest, WriteMetricCsvEmpty) {
-    const std::string path = "/tmp/opencode/test_csv_writer_empty_metrics.csv";
+    const std::string path = "test_csv_writer_empty_metrics.csv";
 
     ASSERT_TRUE(rsse::write_metric_csv(path, {}));
 

@@ -56,8 +56,9 @@ TEST(ComputeMetricsSizeMismatchThrows, ThrowsInvalidArgument) {
 TEST(ComputeMetricsEmpty, ReturnsEmptyResult) {
     const std::vector<TrajectoryPoint> trajectory;
     const std::vector<EstimateSample> estimates;
-    EXPECT_NO_THROW(compute_metrics(trajectory, estimates));
-    EXPECT_TRUE(compute_metrics(trajectory, estimates).empty());
+    std::vector<MetricSample> samples;
+    EXPECT_NO_THROW(samples = compute_metrics(trajectory, estimates));
+    EXPECT_TRUE(samples.empty());
 }
 
 TEST(ComputeMetricSummaryGoldenValues, MatchesGoldenValues) {

@@ -148,6 +148,8 @@ TEST(ExperimentConfigTest, MetricsUnknownKeyRejected) {
     std::string error;
     EXPECT_FALSE(rsse::parse_experiment_config_json(
                      R"({"metrics": {"foo": 1}})", config, error));
+    // The error message names the offending key.
+    EXPECT_NE(error.find("foo"), std::string::npos) << error;
 }
 
 // File loading.

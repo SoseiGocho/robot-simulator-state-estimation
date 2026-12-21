@@ -84,7 +84,7 @@ struct ExperimentConfig {
 //     "format": "csv",        // "csv" or "none"
 //     "path": "output.csv"
 //   },
-//   "metrics": {
+//   "metrics": {  // computed and written only when the estimator is enabled
 //     "format": "csv",        // "csv" or "none" (write metrics.csv or not)
 //     "path": "metrics.csv"
 //   },

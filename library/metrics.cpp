@@ -4,6 +4,7 @@
 #include <stdexcept>
 
 #include "robot_simulator_state_estimation/angle.hpp"
+#include "robot_simulator_state_estimation/type.hpp"
 
 namespace robot_simulator_state_estimation {
 
