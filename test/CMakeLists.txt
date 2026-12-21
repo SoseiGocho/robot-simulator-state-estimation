@@ -222,3 +222,18 @@ add_test(
     NAME test_rng_streams
     COMMAND test_rng_streams
 )
+
+add_executable(test_metrics
+    test_metrics.cpp
+)
+
+target_link_libraries(test_metrics
+    PRIVATE
+        robot_simulator_state_estimation_lib
+        GTest::gtest_main
+)
+
+add_test(
+    NAME test_metrics
+    COMMAND test_metrics
+)

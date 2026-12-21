@@ -11,6 +11,7 @@
 !/integrator.hpp
 !/kalman_filter.hpp
 !/kinematics.hpp
+!/metrics.hpp
 !/noise_model.hpp
 !/noisy_simulator.hpp
 !/observation_schedule.hpp
