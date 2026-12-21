@@ -441,8 +441,8 @@ bool parse_experiment_config_json(const std::string& json_text,
         return false;
     }
 
-    static const std::vector<std::string> allowed_top = {"simulator", "output", "process_noise",
-                                                         "sensors", "estimator"};
+    static const std::vector<std::string> allowed_top = {"simulator", "output", "metrics",
+                                                         "process_noise", "sensors", "estimator"};
     if (!reject_unknown_keys(document, allowed_top, error)) {
         return false;
     }
@@ -455,6 +455,11 @@ bool parse_experiment_config_json(const std::string& json_text,
     }
     auto out_it = document.find("output");
     if (out_it != document.end() && !parse_output(*out_it, parsed, error)) {
+        return false;
+    }
+    auto metrics_it = document.find("metrics");
+    if (metrics_it != document.end()
+        && !parse_output_object(*metrics_it, "'metrics'", parsed.metrics, error)) {
         return false;
     }
     auto pn_it = document.find("process_noise");

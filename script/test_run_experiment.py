@@ -23,7 +23,8 @@ def make_args(**overrides):
                 estimator_q_x=None, estimator_q_y=None, estimator_q_theta=None,
                 estimator_r_x=None, estimator_r_y=None,
                 estimator_p0_x=None, estimator_p0_y=None, estimator_p0_theta=None,
-                estimator_out=None)
+                estimator_out=None,
+                metrics_out=None)
     base.update(overrides)
     return argparse.Namespace(**base)
 
@@ -55,6 +56,10 @@ def test_default_config_matches_cpp_defaults():
     # covariance", so writing them into the saved config would change behavior.
     assert "r_x" not in est
     assert "r_y" not in est
+
+    metrics = cfg["metrics"]
+    assert metrics["format"] == "csv"
+    assert metrics["path"] == "metrics.csv"
 
     noise = cfg["sensors"]["gps"]["noise"]
     assert noise["spike_probability"] == 0.05
@@ -187,6 +192,7 @@ _NEW_FLAG_PAIRS = [
     ("--estimator-p0-y", "2.5"),
     ("--estimator-p0-theta", "0.75"),
     ("--estimator-out", "none"),
+    ("--metrics-out", "none"),
     ("--simulator-integrator", "euler"),
     ("--estimator-integrator", "euler"),
 ]
@@ -211,6 +217,7 @@ _NEW_FLAG_OVERRIDES = dict(
     estimator_p0_y=2.5,
     estimator_p0_theta=0.75,
     estimator_out="none",
+    metrics_out="none",
     simulator_integrator="euler",
     estimator_integrator="euler",
 )
@@ -236,6 +243,15 @@ def test_build_command_forces_estimator_output_into_run_dir():
     cmd = run_experiment.build_command(Path("/bin/true"), make_args(),
                                        Path("/tmp/run"))
     assert _has_pair(cmd, "--estimator-output", "/tmp/run/estimate.csv")
+
+
+def test_build_command_forces_metrics_output_into_run_dir():
+    # --metrics-output is not a runner flag; the command always forces it
+    # into the run directory, like --output, --gps-output and
+    # --estimator-output.
+    cmd = run_experiment.build_command(Path("/bin/true"), make_args(),
+                                       Path("/tmp/run"))
+    assert _has_pair(cmd, "--metrics-output", "/tmp/run/metrics.csv")
 
 
 def test_build_effective_config_maps_new_overrides():
@@ -270,6 +286,8 @@ def test_build_effective_config_maps_new_overrides():
     assert est["p0_y"] == 2.5
     assert est["p0_theta"] == 0.75
     assert est["output"]["format"] == "none"
+
+    assert cfg["metrics"]["format"] == "none"
 
 
 def test_r_stays_absent_when_not_given():

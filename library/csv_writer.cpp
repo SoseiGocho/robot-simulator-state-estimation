@@ -62,4 +62,22 @@ bool write_estimate_csv(const std::string& path, const std::vector<EstimateSampl
     return static_cast<bool>(ofs);
 }
 
+bool write_metric_csv(const std::string& path, const std::vector<MetricSample>& samples) {
+    std::ofstream ofs(path, std::ios::trunc);
+    if (!ofs) {
+        std::cerr << "Error: cannot open CSV file for writing: " << path << '\n';
+        return false;
+    }
+
+    ofs << std::fixed << std::setprecision(6);
+    ofs << "time,distance,theta_error\n";
+    for (const auto& sample : samples) {
+        ofs << sample.time << ','
+            << sample.distance << ','
+            << sample.theta_error << '\n';
+    }
+
+    return static_cast<bool>(ofs);
+}
+
 }

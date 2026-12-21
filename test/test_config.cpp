@@ -121,6 +121,37 @@ TEST(ExperimentConfigTest, WrongTypesAndInvalidValuesRejected) {
     EXPECT_FALSE(rsse::parse_experiment_config_json(R"({"output": {"path": 42}})", config, error));
 }
 
+// The metrics section is parsed like the output section: "format" maps to
+// write_csv, "path" maps to path.
+TEST(ExperimentConfigTest, MetricsSection) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    ASSERT_TRUE(rsse::parse_experiment_config_json(
+                    R"({"metrics": {"format": "none", "path": "m.csv"}})", config, error))
+        << error;
+    EXPECT_FALSE(config.metrics.write_csv);
+    EXPECT_EQ(config.metrics.path, "m.csv");
+}
+
+// Without a metrics key, defaults are write_csv = true, path = "metrics.csv".
+TEST(ExperimentConfigTest, MetricsDefaults) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    ASSERT_TRUE(rsse::parse_experiment_config_json("{}", config, error)) << error;
+    EXPECT_TRUE(config.metrics.write_csv);
+    EXPECT_EQ(config.metrics.path, "metrics.csv");
+}
+
+// Unknown keys inside metrics are rejected.
+TEST(ExperimentConfigTest, MetricsUnknownKeyRejected) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    EXPECT_FALSE(rsse::parse_experiment_config_json(
+                     R"({"metrics": {"foo": 1}})", config, error));
+    // The error message names the offending key.
+    EXPECT_NE(error.find("foo"), std::string::npos) << error;
+}
+
 // File loading.
 TEST(ExperimentConfigTest, FileLoading) {
     rsse::ExperimentConfig config;

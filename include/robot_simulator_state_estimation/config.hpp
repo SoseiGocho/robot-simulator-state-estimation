@@ -61,6 +61,7 @@ struct ExperimentConfig {
     Control control{1.0, 0.2};                                     // (v, w)
     State initial_state = State::Zero();                           // (x, y, theta)
     OutputConfig output;
+    OutputConfig metrics{true, "metrics.csv"};                      // metrics output
     ProcessNoiseConfig process_noise;                              // true-trajectory noise
     SensorsConfig sensors;
     EstimatorConfig estimator;                                     // state estimator
@@ -82,6 +83,10 @@ struct ExperimentConfig {
 //   "output": {
 //     "format": "csv",        // "csv" or "none"
 //     "path": "output.csv"
+//   },
+//   "metrics": {  // computed and written only when the estimator is enabled
+//     "format": "csv",        // "csv" or "none" (write metrics.csv or not)
+//     "path": "metrics.csv"
 //   },
 //   "process_noise": {
 //     "enabled": false,    // perturb the true trajectory with process noise

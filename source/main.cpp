@@ -1,9 +1,11 @@
 #include "robot_simulator_state_estimation/config.hpp"
 #include "robot_simulator_state_estimation/csv_writer.hpp"
 #include "robot_simulator_state_estimation/experiment_runner.hpp"
+#include "robot_simulator_state_estimation/metrics.hpp"
 #include "robot_simulator_state_estimation/type.hpp"
 
 #include <cstdint>
+#include <iomanip>
 #include <iostream>
 #include <limits>
 #include <optional>
@@ -76,6 +78,10 @@ void print_usage(const char* prog) {
         << "                       write estimate CSV output (default csv)\n"
         << "  --estimator-output <path>\n"
         << "                       estimate CSV path      (default estimate.csv)\n"
+        << "  --metrics-out <csv|none>\n"
+        << "                       write metrics CSV output (default csv)\n"
+        << "  --metrics-output <path>\n"
+        << "                       metrics CSV path       (default metrics.csv)\n"
         << "  --simulator-integrator <euler|rk4|exact>\n"
         << "                       true-trajectory integrator (default exact)\n"
         << "  --estimator-integrator <euler|rk4|exact>\n"
@@ -124,6 +130,8 @@ int main(int argc, char** argv) {
     std::optional<double> opt_estimator_p0_theta;
     std::optional<bool> opt_estimator_out_csv;
     std::optional<std::string> opt_estimator_output_path;
+    std::optional<bool> opt_metrics_out_csv;
+    std::optional<std::string> opt_metrics_output_path;
     std::optional<std::string> opt_simulator_integrator;
     std::optional<std::string> opt_estimator_integrator;
     int parse_error = 0;
@@ -353,6 +361,29 @@ int main(int argc, char** argv) {
             } else {
                 opt_estimator_output_path = argv[++i];
             }
+        } else if (arg == "--metrics-out") {
+            if (i + 1 >= argc) {
+                std::cerr << "Error: missing value for --metrics-out\n";
+                ++parse_error;
+            } else {
+                const std::string format = argv[++i];
+                if (format == "csv") {
+                    opt_metrics_out_csv = true;
+                } else if (format == "none") {
+                    opt_metrics_out_csv = false;
+                } else {
+                    std::cerr << "Error: invalid format for --metrics-out: '" << format
+                              << "' (expected 'csv' or 'none')\n";
+                    ++parse_error;
+                }
+            }
+        } else if (arg == "--metrics-output") {
+            if (i + 1 >= argc) {
+                std::cerr << "Error: missing value for --metrics-output\n";
+                ++parse_error;
+            } else {
+                opt_metrics_output_path = argv[++i];
+            }
         } else if (arg == "--simulator-integrator") {
             if (i + 1 >= argc) {
                 std::cerr << "Error: missing value for --simulator-integrator\n";
@@ -503,6 +534,12 @@ int main(int argc, char** argv) {
     if (opt_estimator_output_path) {
         config.estimator.output.path = *opt_estimator_output_path;
     }
+    if (opt_metrics_out_csv) {
+        config.metrics.write_csv = *opt_metrics_out_csv;
+    }
+    if (opt_metrics_output_path) {
+        config.metrics.path = *opt_metrics_output_path;
+    }
     if (opt_simulator_integrator) {
         config.simulation.integrator = *opt_simulator_integrator;
     }
@@ -552,6 +589,22 @@ int main(int argc, char** argv) {
         }
     }
 
+    // Post-hoc metrics: compare the true trajectory with the state estimates.
+    // Only computed when the estimator is enabled (estimates is non-empty and
+    // has the same length as the trajectory).
+    std::vector<rsse::MetricSample> metric_samples;
+    rsse::MetricSummary metric_summary{0.0, 0.0};
+    if (config.estimator.enabled) {
+        // No try/catch: ExperimentRunner guarantees equal-length estimates when enabled.
+        metric_samples = rsse::compute_metrics(result.trajectory, result.estimates);
+        metric_summary = rsse::compute_metric_summary(metric_samples);
+        if (config.metrics.write_csv) {
+            if (!rsse::write_metric_csv(config.metrics.path, metric_samples)) {
+                return 1;
+            }
+        }
+    }
+
     const long n_steps = static_cast<long>(result.trajectory.size()) - 1;
     std::ostringstream summary;
     summary << "Simulated " << n_steps << " steps (" << result.trajectory.size()
@@ -577,6 +630,18 @@ int main(int argc, char** argv) {
         }
     } else {
         summary << "; estimator disabled";
+    }
+    if (config.estimator.enabled) {
+        summary << "; metrics: position RMSE " << std::fixed << std::setprecision(6)
+                << metric_summary.position_rmse << " m, theta RMSE " << metric_summary.theta_rmse
+                << " rad";
+        if (config.metrics.write_csv) {
+            summary << ", wrote " << config.metrics.path;
+        } else {
+            summary << ", no metrics output file written";
+        }
+    } else {
+        summary << "; metrics: skipped (estimator disabled)";
     }
     std::cout << summary.str() << '\n';
     return 0;
