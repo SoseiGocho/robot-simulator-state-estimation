@@ -43,6 +43,24 @@ bool write_observation_csv(const std::string& path, const std::vector<Observatio
     return static_cast<bool>(ofs);
 }
 
+bool write_encoder_csv(const std::string& path, const std::vector<EncoderSample>& samples) {
+    std::ofstream ofs(path, std::ios::trunc);
+    if (!ofs) {
+        std::cerr << "Error: cannot open CSV file for writing: " << path << '\n';
+        return false;
+    }
+
+    ofs << std::fixed << std::setprecision(6);
+    ofs << "time,delta_counts_left,delta_counts_right\n";
+    for (const auto& sample : samples) {
+        ofs << sample.time << ','
+            << sample.observation[0] << ','
+            << sample.observation[1] << '\n';
+    }
+
+    return static_cast<bool>(ofs);
+}
+
 bool write_estimate_csv(const std::string& path, const std::vector<EstimateSample>& samples) {
     std::ofstream ofs(path, std::ios::trunc);
     if (!ofs) {
