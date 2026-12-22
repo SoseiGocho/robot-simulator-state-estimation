@@ -40,12 +40,12 @@
 | `include/robot_simulator_state_estimation/encoder_sensor.hpp` | `EncoderSensor`（header-only、stateful） | 新規 |
 | `include/robot_simulator_state_estimation/csv_writer.hpp` / `library/csv_writer.cpp` | `EncoderSample` + `write_encoder_csv` | 変更 |
 | `include/robot_simulator_state_estimation/experiment_runner.hpp` | `ExperimentResult::encoder_observations`、runner 配線 | 変更 |
-| `source/main.cpp` | encoders.csv 書き出し + `--encoders <on\|off>` フラグ | 変更 |
+| `source/main.cpp` | encoders.csv 書き出し + エンコーダ/robot の完全 CLI フラグ群（`--encoders*`・`--robot-*`） | 変更 |
 | `test/test_encoder_sensor.cpp` | センサー単体テスト | 新規 |
 | `test/test_config.cpp` / `test_csv_writer.cpp` / `test_experiment_runner.cpp` | 各層の追加テスト | 変更 |
 | `test/CMakeLists.txt` / `test/.gitignore` / `include/robot_simulator_state_estimation/.gitignore` | 新規ファイルの登録 | 変更 |
 
-**スコープ外（別途）:** オドメトリ融合（別計画 `2026-12-22-encoder-odometry.md`）、`script/run_experiment.py` への反映、加算ノイズ・すべりモデル、IMU。CLI はマスタスイッチ `--encoders <on|off>`（GPS の `--gps <on|off>` と同形式・既定 on）のみを追加する。微細な `--encoders-*` フラグは JSON 設定でカバーするため追加しない。
+**スコープ外（別途）:** オドメトリ融合（別計画 `2026-12-22-encoder-odometry.md`）、`script/run_experiment.py` への反映、加算ノイズ・すべりモデル、IMU。CLI は GPS と同パターンでエンコーダおよびロボットパラメータの微細フラグ一式（`--encoders` / `--encoders-period` / `--encoders-out` / `--encoders-output` / `--robot-wheel-radius` / `--robot-track-width` / `--robot-counts-per-revolution`）を追加する（詳細は Task 4）。
 
 ---
 
@@ -332,7 +332,7 @@ git commit -m "[add] Add encoder tick observation CSV writer."
 
 **Interfaces:**
 - Consumes: `EncoderSensor`（Task 2）、`EncoderSample` / `write_encoder_csv`（Task 3）、`RobotConfig` / `EncoderSensorConfig`（Task 1）、既存 `ObservationSchedule`
-- Produces: `ExperimentResult::encoder_observations`（`std::vector<EncoderSample>`）、CLI `--encoders <on|off>`
+- Produces: `ExperimentResult::encoder_observations`（`std::vector<EncoderSample>`）、CLI フラグ `--encoders` / `--encoders-period` / `--encoders-out` / `--encoders-output` / `--robot-wheel-radius` / `--robot-track-width` / `--robot-counts-per-revolution`
 
 - [ ] **Step 1: 失敗するテストを書く**
 
@@ -379,7 +379,15 @@ Expected: `encoder_observations` 未定義のためコンパイルエラー（va
 - [ ] **Step 3: runner と CLI を実装する**
 
 1. `experiment_runner.hpp`: `ExperimentResult` に `std::vector<EncoderSample> encoder_observations;` を追加。メンバに `EncoderSensor encoder_;`（`config.robot` で初期化）と `std::unique_ptr<ObservationSchedule> encoder_schedule_;`（`config.sensors.encoders.enabled` 時のみ non-null、`period = config.sensors.encoders.period`）を追加。`run()` のループで GPS と同じタイミング処理（t = 0 と schedule due）で `encoder_.observe(simulator_.state())` を呼び `result.encoder_observations.push_back({time, obs})`。**推定器への `update` は行わない**（ログ専用）。エンコーダ無効時は `encoder_schedule_` が null なので何も起きない。
-2. `source/main.cpp`: `--encoders <on|off>` フラグを追加（`require_on_off("--encoders")`、既定は設定ファイル値）。ヘルプ行 `  --encoders <on|off>     simulate wheel encoders (default on)` を追加。実行後 `config.sensors.encoders.output.write_csv` なら `write_encoder_csv(config.sensors.encoders.output.path, result.encoder_observations)` を呼び、失敗時は既存 GPS と同様にエラー終了。サマリ行は既存 GPS と同形式。
+2. `source/main.cpp`: エンコーダ・robot の CLI フラグを GPS と同パターンで実装する。フラグ一覧（既定は全て設定ファイル値）:
+   - `--encoders <on|off>` — `require_on_off` でパース、`config.sensors.encoders.enabled` を上書き
+   - `--encoders-period <val>` — `config.sensors.encoders.period` を上書き（正値）
+   - `--encoders-out <csv|none>` — `config.sensors.encoders.output.write_csv` を上書き
+   - `--encoders-output <path>` — `config.sensors.encoders.output.path` を上書き
+   - `--robot-wheel-radius <val>` — `config.robot.wheel_radius` を上書き（正値）
+   - `--robot-track-width <val>` — `config.robot.track_width` を上書き（正値）
+   - `--robot-counts-per-revolution <val>` — `config.robot.counts_per_revolution` を上書き（正値）
+   usage 行を GPS 群と並ぶ位置に追加（`--robot-*` は GPS の既存行の直後、`--encoders*` は GPS 群の後に配置）。実行後 `config.sensors.encoders.output.write_csv` なら `write_encoder_csv(config.sensors.encoders.output.path, result.encoder_observations)` を呼び、失敗時は既存 GPS と同様にエラー終了。サマリ行は既存 GPS と同形式（`Encoders: N samples`）で追加する。
 
 - [ ] **Step 4: ビルドして GREEN を確認する**
 
@@ -399,5 +407,6 @@ git commit -m "[add] Wire EncoderSensor into ExperimentRunner and CLI."
 - [ ] `robot` / `sensors.encoders` 設定がパース・検証され、既定値（r=0.05, b=0.30, N=500、period=0.02、既定有効）で動作する
 - [ ] `EncoderSensor` が真値軌跡運動からチック増分を量子化付きで観測し、単体テストが通る
 - [ ] `encoders.csv` が書出され、ヘッダ・書式が既存規約に従う
+- [ ] CLI フラグ `--encoders` / `--encoders-period` / `--encoders-out` / `--encoders-output` / `--robot-wheel-radius` / `--robot-track-width` / `--robot-counts-per-revolution` が GPS と同パターンで動作し、usage に記載される
 - [ ] エンコーダ有効/無効で軌跡・GPS・推定器の出力が完全不変（エンコーダはログ専用）
 - [ ] `ctest --preset debug` 全パス、`cmake --preset release` でもビルドが通る
