@@ -25,7 +25,7 @@
 
 - エンコーダ観測（速度）が推定器の update に漏れ込むと観測空間が不一致（位置 vs 速度）でフィルタが壊れる → Task 5 の「エンコーダ有効/無効で他出力が完全不変」テストが所有
 - GPS とエンコーダのノイズが同一ストリームを共有するとセンサー間相関・描画順序依存が黙って再導入される → Task 2 のストリーム分離テスト + Task 5 の不变性テストが所有
-- エンコーダを既定有効にすると既存の実験runが黙って変化します（新 CSV・新規み本の消費）→ 既定 `enabled = false` + Task 5 の「既定では無効」テストが所有
+- エンコーダは GPS と対称に既定有効（`enabled = true`）のため全 run で encoders.csv が生成される。既存出力（軌跡・GPS・推定）への干渉がないことは Task 5 の不变性テストが所有
 - 不正なエンコーダ設定（period ≤ 0、負の sigma、未知/重複ノイズ種別）が通ると実行時例外や無意味なノイズになる → Task 3 の検証テストが所有
 - エンコーダ CSV が既存の書式規約（ヘッダ・fixed 6 桁・開け失敗時の戻り値）から外れると下流ツールが壊れる → Task 4 のテストが所有
 
@@ -40,12 +40,12 @@
 | `library/config.cpp` | `parse_encoders`、`parse_sensors` 許可キー、`validate_experiment_config` のエンコーダ節 | 変更 |
 | `include/robot_simulator_state_estimation/csv_writer.hpp` / `library/csv_writer.cpp` | `EncoderSample` + `write_encoder_csv` | 変更 |
 | `include/robot_simulator_state_estimation/experiment_runner.hpp` | `ExperimentResult::encoder_observations`、runner 配線 | 変更 |
-| `source/main.cpp` | encoders.csv 書き出し + サマリ行 | 変更 |
+| `source/main.cpp` | encoders.csv 書き出し + サマリ行 + `--encoders <on|off>` フラグ | 変更 |
 | `test/test_encoder_sensor.cpp` | センサー単体テスト | 新規 |
 | `test/test_noise_model.cpp` / `test_config.cpp` / `test_csv_writer.cpp` / `test_experiment_runner.cpp` | 各層の追加テスト | 変更 |
 | `test/CMakeLists.txt` / `test/.gitignore` / `include/robot_simulator_state_estimation/.gitignore` | 新規ファイルの登録 | 変更 |
 
-**スコープ外（別途）:** CLI フラグ（`--encoders-*`）と `script/run_experiment.py` の対応フラグ、推定器のオドメトリ融合、すべりモデル、IMU。
+**スコープ外（別途）:** `script/run_experiment.py` への反映、推定器のオドメトリ融合、すべりモデル、IMU。CLI はマスタスイッチ `--encoders <on|off>`（GPS の `--gps <on|off>` と同形式・既定 on）のみを Task 5 で追加する（微細な `--encoders-*` フラグは JSON 設定でカバーするため追加しない）。
 
 ---
 
@@ -224,19 +224,19 @@ git commit -m "[add] Add per-sensor noise stream names and create_noise_model ov
 
 **Interfaces:**
 - Consumes: 既存 `NoiseConfig` / `OutputConfig`、`parse_noise` / `parse_output_object` / `reject_unknown_keys` / `read_optional_*`（`config.cpp` 内既存ヘルパ）
-- Produces: `struct EncoderSensorConfig { bool enabled = false; double period = 0.1; NoiseConfig noise; OutputConfig output{true, "encoders.csv"}; }`、`SensorsConfig::encoders`（Task 5 が使用）
+- Produces: `struct EncoderSensorConfig { bool enabled = true; double period = 0.1; NoiseConfig noise; OutputConfig output{true, "encoders.csv"}; }`、`SensorsConfig::encoders`（Task 5 が使用。既定有効は GPS と対称）
 
 - [ ] **Step 1: 失敗するテストを書く**
 
 `test/test_config.cpp` の既存 GPS セクションテスト（`SensorsGps...` 系、R"(...)" リテラル使用）と同じスタイルで追加:
 
 ```cpp
-// Encoder section absent: the sensor is opt-in and keeps its defaults.
+// Encoder section absent: enabled by default, like GPS.
 TEST(ExperimentConfigTest, EncoderSensorDefaultsWhenSectionAbsent) {
     rsse::ExperimentConfig config;
     std::string error;
     ASSERT_TRUE(rsse::parse_experiment_config_json("{}", config, error)) << error;
-    EXPECT_FALSE(config.sensors.encoders.enabled);
+    EXPECT_TRUE(config.sensors.encoders.enabled);
     EXPECT_DOUBLE_EQ(config.sensors.encoders.period, 0.1);
     EXPECT_TRUE(config.sensors.encoders.noise.enabled);
     EXPECT_EQ(config.sensors.encoders.noise.types, (std::vector<std::string>{"gaussian"}));
@@ -249,10 +249,10 @@ TEST(ExperimentConfigTest, ParsesExplicitEncoderSection) {
     rsse::ExperimentConfig config;
     std::string error;
     ASSERT_TRUE(rsse::parse_experiment_config_json(
-        R"({"sensors": {"encoders": {"enabled": true, "period": 0.05,
+        R"({"sensors": {"encoders": {"enabled": false, "period": 0.05,
            "noise": {"enabled": false, "types": ["uniform"], "range": 0.05},
            "output": {"format": "none", "path": "enc.csv"}}}})", config, error)) << error;
-    EXPECT_TRUE(config.sensors.encoders.enabled);
+    EXPECT_FALSE(config.sensors.encoders.enabled);
     EXPECT_DOUBLE_EQ(config.sensors.encoders.period, 0.05);
     EXPECT_FALSE(config.sensors.encoders.noise.enabled);
     EXPECT_EQ(config.sensors.encoders.noise.types, (std::vector<std::string>{"uniform"}));
@@ -298,7 +298,7 @@ Expected: `sensors.encoders` 未対応（未知キー拒否・メンバ不在）
 
 - [ ] **Step 3: 設定構造体・パース・検証を実装する**
 
-1. `config.hpp`: `GpsSensorConfig` の直後に `EncoderSensorConfig` を追加（既定値は上記 Interfaces 通り。`enabled = false` は「新規センサーはオプトイン。既存 run の挙動を変えないため」とコメントに書く）。`SensorsConfig` に `EncoderSensorConfig encoders;` を追加し、既存コメント「More sensor types (e.g. IMU, encoders)...」を現実に合わせて更新。`parse_experiment_config_json` のスキーマコメントの `"sensors"` 内に `"encoders"` ブロック（gps と同形、単位は「sigma/range/spike_sigma は観測単位: v は [m/s]、omega は [rad/s]」と明記）を追記。
+1. `config.hpp`: `GpsSensorConfig` の直後に `EncoderSensorConfig` を追加（既定値は上記 Interfaces 通り。`enabled = true` は「GPS と対称に既定有効」とコメントに書く）。`SensorsConfig` に `EncoderSensorConfig encoders;` を追加し、既存コメント「More sensor types (e.g. IMU, encoders)...」を現実に合わせて更新。`parse_experiment_config_json` のスキーマコメントの `"sensors"` 内に `"encoders"` ブロック（gps と同形、単位は「sigma/range/spike_sigma は観測単位: v は [m/s]、omega は [rad/s]」と明記）を追記。
 2. `type.hpp`: `NoiseConfig` のコメントに 1 行追加 — 単位はセンサーの観測単位に従う（GPS: [m]、encoders: v [m/s] / omega [rad/s]）。
 3. `config.cpp`: `parse_gps` と完全対の `parse_encoders` を追加（`require_object` のプレフィックスは `"'sensors.encoders'"`、許可キーは `{"enabled", "period", "noise", "output"}`、`parse_noise` / `parse_output_object` はそのまま再利用）。`parse_sensors` の許可キーを `{"gps", "encoders"}` にし、`encoders` の分岐を追加。`validate_experiment_config` の GPS 節（`config.cpp:596-631`）と対になるエンコーダ節を `sensors.encoders.*` のエラーメッセージで追加（period > 0、sigma/range/spike_sigma >= 0、spike_probability ∈ [0,1]、types 非空・既知・重複なし）。GPS 節はリファクタせず複製する（既存エラーメッセージ・テストを壊さないため）。
 
@@ -431,15 +431,20 @@ TEST(ExperimentRunnerTest, EncoderObservationsRecordedOnSchedule) {
     EXPECT_TRUE(result.observations.empty());
 }
 
-// Default config: the encoder is opt-in and records nothing.
-TEST(ExperimentRunnerTest, EncoderDisabledByDefault) {
-    rsse::ExperimentConfig config;  // sensors.encoders.enabled == false
+// Default config: the encoder is enabled by default (like GPS) and records.
+TEST(ExperimentRunnerTest, EncoderEnabledByDefault) {
+    rsse::ExperimentConfig config;  // sensors.encoders.enabled == true
     config.simulation.duration = 0.5;
     config.process_noise.enabled = false;
     config.sensors.gps.noise.enabled = false;
     rsse::ExperimentRunner runner(config);
     const rsse::ExperimentResult result = runner.run();
-    EXPECT_TRUE(result.encoder_observations.empty());
+    // 既定 period=0.1・duration=0.5 → t = 0, 0.1, ..., 0.5 の 6 観測。
+    // エンコーダノイズは既定有効なので値は制御入力のままではない（時刻のみ検証）。
+    ASSERT_EQ(result.encoder_observations.size(), 6u);
+    for (std::size_t i = 0; i < result.encoder_observations.size(); ++i) {
+        EXPECT_NEAR(result.encoder_observations[i].time, i * 0.1, 1e-9);
+    }
 }
 
 // Enabling the encoder changes nothing else: same seed, GPS noise on in both
@@ -498,7 +503,7 @@ Expected: `encoder_observations` 未定義のためコンパイルエラー（va
    - 構築イニシャライザ: `encoder_noise_` は `config.sensors.encoders.enabled && config.sensors.encoders.noise.enabled ? create_noise_model(config.sensors.encoders.noise, encoder_noise_stream_names) : nullptr`、`encoder_schedule_` は `config.sensors.encoders.enabled ? std::make_unique<ObservationSchedule>(config.sensors.encoders.period) : nullptr`。
    - `run()` に GPS と対の `compute_encoder_observation` ラムダを追加（`encoder_sensor_.observe(config_.control)` → `encoder_noise_` が非 null なら `apply(obs, rng_streams_)`）。t = 0 の GPS 記録ブロックとループ内の GPS 記録ブロックと対の位置で、`encoder_schedule_->due(...)` のとき `result.encoder_observations.push_back({time, obs})`。**`estimator_->update()` には渡さない**（ログ専用。コメントに「encoder observations are velocity-space and must not be fed to the position-space estimator update」と書く）。
    - `#include "robot_simulator_state_estimation/encoder_sensor.hpp"` を追加。
-2. `source/main.cpp`: GPS の CSV 書き出しブロック（`main.cpp:581-585` 近辺）と対になるエンコーダブロックを追加 — `if (config.sensors.encoders.enabled && config.sensors.encoders.output.write_csv)` で `write_encoder_csv(config.sensors.encoders.output.path, result.encoder_observations)`、失敗時は GPS と同じエラー処理。サマリ出力（`main.cpp:614` 近辺の GPS 行）と対のエンコーダ行を追加。CLI フラグは追加しない（スコープ外）。
+2. `source/main.cpp`: GPS の CSV 書き出しブロック（`main.cpp:581-585` 近辺）と対になるエンコーダブロックを追加 — `if (config.sensors.encoders.enabled && config.sensors.encoders.output.write_csv)` で `write_encoder_csv(config.sensors.encoders.output.path, result.encoder_observations)`、失敗時は GPS と同じエラー処理。サマリ出力（`main.cpp:614` 近辺の GPS 行）と対のエンコーダ行を追加。CLI マスタスイッチ `--encoders <on|off>`（既定 on）を `--gps <on|off>`（usage `main.cpp:42`・パース・適用と対の位置）に倣って追加し、`config.sensors.encoders.enabled` に反映する。
 3. `AGENTS.md` のテスト一覧（`test/` 行）に `test_encoder_sensor` を追記。
 
 - [ ] **Step 4: ビルドして GREEN を確認する**
@@ -521,8 +526,12 @@ cat > /tmp/encoder_smoke.json <<'EOF'
 EOF
 cd /tmp && /mnt/d/Developments/NumericalCalculation/robot_simulator_state_estimation/build/debug/bin/robot_simulator_state_estimation --config /tmp/encoder_smoke.json
 head -3 encoders.csv
+# CLI フラグは設定ファイルより優先される（AGENTS.md）: --encoders off で書き出し抑止
+rm -f encoders.csv
+/mnt/d/Developments/NumericalCalculation/robot_simulator_state_estimation/build/debug/bin/robot_simulator_state_estimation --config /tmp/encoder_smoke.json --encoders off
+test ! -f encoders.csv && echo "OK: --encoders off suppressed encoders.csv"
 ```
-Expected: `encoders.csv` が作成され、ヘッダ `time,obs_v,obs_omega` + 6 行（値は `1.000000,0.200000`。既定制御 v=1.0, w=0.2）。確認後 `/tmp/encoder_smoke.json` / `encoders.csv` ほか生成ファイルは削除してよい。
+Expected: `encoders.csv` が作成され、ヘッダ `time,obs_v,obs_omega` + 6 行（値は `1.000000,0.200000`。既定制御 v=1.0, w=0.2）。`--encoders off` 再実行では `encoders.csv` が生成されず `OK: ...` と表示される。確認後 `/tmp/encoder_smoke.json` / `encoders.csv` ほか生成ファイルは削除してよい。
 
 - [ ] **Step 6: コミットする**
 
