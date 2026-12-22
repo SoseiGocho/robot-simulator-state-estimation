@@ -50,7 +50,11 @@ struct SensorsConfig {
 
 // State estimator settings. The q_* values are continuous-time noise spectral
 // densities (the same convention as ProcessNoiseConfig): the filter builds
-// Q = diag(q^2 * dt) on every predict call. The r_* values are the observation
+// Q = diag(q^2 * dt) on every predict call. When odometry fusion is active
+// (estimator and encoders both enabled), Q additionally includes the control
+// noise G * Sigma_u * G^T derived from encoder quantization (Sigma_u is not
+// configurable; it is derived from the robot parameters, the encoder period,
+// and simulation.dt). The r_* values are the observation
 // standard deviations; when unset, R is derived from the GPS noise model's
 // covariance(). The p0_* values are the initial estimate standard deviations
 // (P0 = diag(p0^2)).
@@ -149,7 +153,11 @@ struct ExperimentConfig {
 //     "type": "ekf",      // estimator selection: "ekf" or "kf"
 //     "integrator": "rk4",  // filter integrator: "euler", "rk4" or "exact" ("exact" is rejected with type "kf")
 //     // q_* are continuous-time noise spectral densities: the filter builds
-//     // Q = diag(q^2 * dt) on every predict call (must be >= 0).
+//     // Q = diag(q^2 * dt) on every predict call (must be >= 0). When
+//     // odometry fusion is active (estimator and encoders both enabled),
+//     // Q additionally includes the control noise G * Sigma_u * G^T from
+//     // encoder quantization; Sigma_u is derived from the robot
+//     // parameters, the encoder period, and simulation.dt (not configurable).
 //     "q_x": 0.1,         // filter process noise spectral density for x [m/sqrt(s)]
 //     "q_y": 0.1,         // filter process noise spectral density for y [m/sqrt(s)]
 //     "q_theta": 0.1,     // filter process noise spectral density for theta [rad/sqrt(s)]

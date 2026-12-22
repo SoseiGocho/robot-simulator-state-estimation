@@ -28,12 +28,17 @@ namespace robot_simulator_state_estimation {
 // `observation_covariance` is the observation-noise covariance R already
 // derived by the caller (explicit r_x / r_y settings, else the GPS noise
 // model's covariance, else zero); it is passed through unchanged.
+// `control_covariance` is the control-noise covariance Sigma_u added to Q as
+// G * Sigma_u * G^T on every predict call (encoder-quantization velocity
+// covariance when odometry is fused); it defaults to zero, leaving Q
+// process-noise-only.
 // Throws std::invalid_argument for an unknown type, an unknown integrator
 // name, or "kf" + "exact".
 inline std::unique_ptr<StateEstimator> create_state_estimator(
     const EstimatorConfig& config,
     const State& initial_state,
-    const Eigen::Matrix2d& observation_covariance) {
+    const Eigen::Matrix2d& observation_covariance,
+    const Eigen::Matrix2d& control_covariance = Eigen::Matrix2d::Zero()) {
     Eigen::Matrix3d q_density = Eigen::Matrix3d::Zero();
     q_density(0, 0) = config.q_x;
     q_density(1, 1) = config.q_y;
@@ -47,7 +52,8 @@ inline std::unique_ptr<StateEstimator> create_state_estimator(
         return std::make_unique<KalmanFilter>(
             initial_state, P0, q_density, observation_covariance,
             create_integrator(config.integrator,
-                              std::make_unique<UnicycleKinematics>()));
+                              std::make_unique<UnicycleKinematics>()),
+            control_covariance);
     }
     if (config.type == "kf") {
         if (config.integrator == "exact") {
@@ -58,7 +64,8 @@ inline std::unique_ptr<StateEstimator> create_state_estimator(
         return std::make_unique<KalmanFilter>(
             initial_state, P0, q_density, observation_covariance,
             create_integrator(config.integrator,
-                              std::make_unique<LinearizedUnicycleKinematics>()));
+                              std::make_unique<LinearizedUnicycleKinematics>()),
+            control_covariance);
     }
     throw std::invalid_argument("create_state_estimator: unknown estimator type '" +
                                 config.type + "'");
