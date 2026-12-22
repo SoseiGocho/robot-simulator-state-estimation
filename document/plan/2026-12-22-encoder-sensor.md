@@ -45,7 +45,7 @@
 | `test/test_config.cpp` / `test_csv_writer.cpp` / `test_experiment_runner.cpp` | 各層の追加テスト | 変更 |
 | `test/CMakeLists.txt` / `test/.gitignore` / `include/robot_simulator_state_estimation/.gitignore` | 新規ファイルの登録 | 変更 |
 
-**スコープ外（別途）:** オドメトリ融合（別計画 `2026-12-22-encoder-odometry.md`）、`script/run_experiment.py` への反映、加算ノイズ・すべりモデル、IMU。CLI は GPS と同パターンでエンコーダおよびロボットパラメータの微細フラグ一式（`--encoders` / `--encoders-period` / `--encoders-out` / `--encoders-output` / `--robot-wheel-radius` / `--robot-track-width` / `--robot-counts-per-revolution`）を追加する（詳細は Task 4）。
+**スコープ外（別途）:** オドメトリ融合（別計画 `2026-12-22-encoder-odometry.md`）、`script/run_experiment.py` への反映、加算ノイズ・すべりモデル、IMU。CLI フラグの整備（`--encoders*`・`--robot-*`）はスコープ内（Task 4 参照）。
 
 ---
 
