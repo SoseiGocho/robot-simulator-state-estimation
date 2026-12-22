@@ -61,3 +61,33 @@ TEST(LinearizedUnicycleKinematicsTest, JacobianIsConstantInState) {
     EXPECT_TRUE(k.jacobian(rsse::State{1.0, 2.0, 0.7}, u).isApprox(expected, 1e-12));
     EXPECT_TRUE(k.jacobian(rsse::State::Zero(), u).isApprox(expected, 1e-12));
 }
+
+// --- control Jacobian (df/du) ---
+
+// Unicycle control Jacobian at theta != 0.
+TEST(UnicycleKinematicsTest, ControlJacobian) {
+    rsse::UnicycleKinematics k;
+    rsse::State x; x << 1.0, 2.0, 0.7;
+    rsse::Control u; u << 1.5, 0.3;
+    const Eigen::Matrix<double,3,2> G = k.control_jacobian(x, u);
+    EXPECT_NEAR(G(0,0), std::cos(0.7), 1e-12);
+    EXPECT_NEAR(G(1,0), std::sin(0.7), 1e-12);
+    EXPECT_NEAR(G(2,1), 1.0, 1e-12);
+    EXPECT_DOUBLE_EQ(G(0,1), 0.0);
+    EXPECT_DOUBLE_EQ(G(1,1), 0.0);
+    EXPECT_DOUBLE_EQ(G(2,0), 0.0);
+}
+
+// Linearized control Jacobian: d(v*theta)/dv = theta (state-dependent).
+TEST(LinearizedUnicycleKinematicsTest, ControlJacobian) {
+    rsse::LinearizedUnicycleKinematics k;
+    rsse::State x; x << 0.0, 0.0, 0.4;
+    rsse::Control u; u << 1.0, 0.2;
+    const Eigen::Matrix<double,3,2> G = k.control_jacobian(x, u);
+    EXPECT_DOUBLE_EQ(G(0,0), 1.0);
+    EXPECT_NEAR(G(1,0), 0.4, 1e-12);  // theta
+    EXPECT_DOUBLE_EQ(G(2,1), 1.0);
+    EXPECT_DOUBLE_EQ(G(0,1), 0.0);
+    EXPECT_DOUBLE_EQ(G(1,1), 0.0);
+    EXPECT_DOUBLE_EQ(G(2,0), 0.0);
+}

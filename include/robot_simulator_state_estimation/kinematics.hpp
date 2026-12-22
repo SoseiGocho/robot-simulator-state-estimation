@@ -10,8 +10,9 @@ namespace robot_simulator_state_estimation {
 
 // Kinematics is the single source of truth for the continuous-time ODE
 // of the robot: dx/dt = f(x, u). `derivative` evaluates f(x, u); `jacobian`
-// returns the analytic Jacobian df/dx. Integrators discretize these for
-// numerical integration.
+// returns the analytic Jacobian df/dx; `control_jacobian` returns the
+// analytic Jacobian df/du. Integrators discretize these for numerical
+// integration.
 class Kinematics {
 public:
     virtual ~Kinematics() = default;
@@ -21,6 +22,9 @@ public:
 
     // Analytic Jacobian df/dx at state x under control u.
     virtual Eigen::Matrix3d jacobian(const State& state, const Control& control) const = 0;
+
+    // Analytic control Jacobian df/du at state x under control u.
+    virtual Eigen::Matrix<double,3,2> control_jacobian(const State& state, const Control& control) const = 0;
 };
 
 // Unicycle kinematics with control u = (v, omega):
@@ -47,6 +51,16 @@ public:
         j(1, 2) = v * std::cos(theta);
         return j;
     }
+
+    // Control Jacobian df/du: [[cos(theta), 0], [sin(theta), 0], [0, 1]].
+    Eigen::Matrix<double,3,2> control_jacobian(const State& state, const Control& /*control*/) const override {
+        const double theta = state[2];
+        Eigen::Matrix<double,3,2> g = Eigen::Matrix<double,3,2>::Zero();
+        g(0, 0) = std::cos(theta);
+        g(1, 0) = std::sin(theta);
+        g(2, 1) = 1.0;
+        return g;
+    }
 };
 
 // Fixed linearization of UnicycleKinematics around theta = 0:
@@ -71,6 +85,16 @@ public:
         Eigen::Matrix3d j = Eigen::Matrix3d::Zero();
         j(1, 2) = v;
         return j;
+    }
+
+    // Control Jacobian df/du: [[1, 0], [theta, 0], [0, 1]]. The (1, 0) entry
+    // d(v*theta)/dv = theta is state-dependent, not a constant.
+    Eigen::Matrix<double,3,2> control_jacobian(const State& state, const Control& /*control*/) const override {
+        Eigen::Matrix<double,3,2> g = Eigen::Matrix<double,3,2>::Zero();
+        g(0, 0) = 1.0;
+        g(1, 0) = state[2];
+        g(2, 1) = 1.0;
+        return g;
     }
 };
 
