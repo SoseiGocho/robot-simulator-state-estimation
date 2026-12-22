@@ -73,6 +73,21 @@ add_test(
     COMMAND test_gps_sensor
 )
 
+add_executable(test_encoder_sensor
+    test_encoder_sensor.cpp
+)
+
+target_link_libraries(test_encoder_sensor
+    PRIVATE
+        robot_simulator_state_estimation_lib
+        GTest::gtest_main
+)
+
+add_test(
+    NAME test_encoder_sensor
+    COMMAND test_encoder_sensor
+)
+
 add_executable(test_noise_model
     test_noise_model.cpp
 )
