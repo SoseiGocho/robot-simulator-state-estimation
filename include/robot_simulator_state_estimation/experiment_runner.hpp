@@ -9,6 +9,7 @@
 
 #include "robot_simulator_state_estimation/config.hpp"
 #include "robot_simulator_state_estimation/csv_writer.hpp"
+#include "robot_simulator_state_estimation/encoder_sensor.hpp"
 #include "robot_simulator_state_estimation/gps_sensor.hpp"
 #include "robot_simulator_state_estimation/integrator.hpp"
 #include "robot_simulator_state_estimation/kinematics.hpp"
@@ -29,16 +30,19 @@ namespace robot_simulator_state_estimation {
 struct ExperimentResult {
     std::vector<TrajectoryPoint> trajectory;
     std::vector<ObservationSample> observations;
+    std::vector<EncoderSample> encoder_observations;  // log-only; never fed to the estimator
     std::vector<EstimateSample> estimates;
     std::vector<std::string> warnings;
 };
 
 // Runs one experiment: simulates the true trajectory, records GPS
-// observations whenever the schedule says due, and (when enabled) runs the
-// state estimator alongside. The loop mirrors the CLI's main(): the
-// estimator predicts under the control input, the simulator steps, and an
-// observation is computed at every scheduled time from the (perturbed) true
-// state and fed to both the observation log and the estimator update.
+// observations whenever the schedule says due, records encoder tick
+// observations (log-only, never fed to the estimator) on the encoder
+// schedule, and (when enabled) runs the state estimator alongside. The
+// loop mirrors the CLI's main(): the estimator predicts under the control
+// input, the simulator steps, and an observation is computed at every
+// scheduled time from the (perturbed) true state and fed to both the
+// observation log and the estimator update.
 //
 // `run()` is intended for a single execution per runner. A `step()` /
 // `reset()` interface for interactive (WebUI) use will be added later as a
@@ -50,12 +54,13 @@ struct ExperimentResult {
 class ExperimentRunner {
 public:
     // Builds every component from `config`: the process-noise model (when
-    // enabled), the GPS schedule and noise model (when GPS is enabled), and
-    // the state estimator (when enabled). The estimator's observation
-    // covariance R is derived via derive_observation_covariance; a warning
-    // about a partially specified r_x / r_y is stored in the result's
-    // warnings. Throws whatever the underlying factories throw for invalid
-    // settings.
+    // enabled), the GPS schedule and noise model (when GPS is enabled), the
+    // encoder sensor and schedule (from config.robot; schedule only when
+    // encoders are enabled), and the state estimator (when enabled). The
+    // estimator's observation covariance R is derived via
+    // derive_observation_covariance; a warning about a partially specified
+    // r_x / r_y is stored in the result's warnings. Throws whatever the
+    // underlying factories throw for invalid settings.
     explicit ExperimentRunner(const ExperimentConfig& config)
         : config_(config),
           rng_streams_(config.simulation.seed),
@@ -65,6 +70,11 @@ public:
           gps_schedule_(config.sensors.gps.enabled
                             ? std::make_unique<ObservationSchedule>(config.sensors.gps.period)
                             : nullptr),
+          encoder_(config.robot),
+          encoder_schedule_(config.sensors.encoders.enabled
+                                ? std::make_unique<ObservationSchedule>(
+                                      config.sensors.encoders.period)
+                                : nullptr),
           simulator_(config.simulation, config.initial_state,
                      config.process_noise.enabled
                          ? create_process_noise_model(config.process_noise)
@@ -121,6 +131,11 @@ public:
                 estimator_->update(obs);
             }
         }
+        // Encoder observations are log-only: recorded on the encoder
+        // schedule but never passed to the estimator update.
+        if (encoder_schedule_ && encoder_schedule_->due(0.0)) {
+            result.encoder_observations.push_back({0.0, encoder_.observe(simulator_.state())});
+        }
         if (estimator_) {
             result.estimates.push_back({0.0, estimator_->state()});
         }
@@ -137,6 +152,10 @@ public:
                 if (estimator_) {
                     estimator_->update(obs);
                 }
+            }
+            if (encoder_schedule_ && encoder_schedule_->due(time)) {
+                result.encoder_observations.push_back(
+                    {time, encoder_.observe(simulator_.state())});
             }
             if (estimator_) {
                 result.estimates.push_back({time, estimator_->state()});
@@ -156,6 +175,9 @@ private:
     std::unique_ptr<NoiseModel> gps_noise_;  // null when GPS noise is disabled
     std::unique_ptr<ObservationSchedule> gps_schedule_;  // null when GPS is disabled
     GpsSensor gps_sensor_;
+    EncoderSensor encoder_;  // stateful; built from config.robot
+    // Null when encoders are disabled: no encoder observations are recorded.
+    std::unique_ptr<ObservationSchedule> encoder_schedule_;
     NoisySimulator simulator_;
     std::unique_ptr<StateEstimator> estimator_;  // null when the estimator is disabled
     std::vector<std::string> warnings_;
