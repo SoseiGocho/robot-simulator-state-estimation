@@ -22,4 +22,5 @@
 !/test_metrics.cpp
 !/test_rng_streams.cpp
 !/test_simulator.cpp
+!/test_odometry.cpp
 
