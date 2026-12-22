@@ -24,10 +24,28 @@ struct GpsSensorConfig {
     OutputConfig output{true, "gps.csv"};
 };
 
-// All sensor settings, grouped by sensor type. More sensor types (e.g. IMU,
-// encoders) will be added here as siblings of `gps`.
+// Robot physical parameters, used by the EncoderSensor when the encoders are
+// enabled.
+struct RobotConfig {
+    double wheel_radius = 0.05;         // wheel radius [m]
+    double track_width = 0.30;          // track width (distance between the wheels) [m]
+    double counts_per_revolution = 500;  // encoder resolution [counts/rev]
+};
+
+// Settings for the wheel encoder sensor. Observations are quantized tick
+// increments recovered from the true-trajectory motion. `period` is the
+// sampling period [s] (0.02 = 50 Hz). Enabled by default, symmetrically to GPS.
+struct EncoderSensorConfig {
+    bool enabled = true;
+    double period = 0.02;
+    OutputConfig output{true, "encoders.csv"};
+};
+
+// All sensor settings, grouped by sensor type. More sensor types (e.g. IMU)
+// will be added here as siblings of `gps`.
 struct SensorsConfig {
     GpsSensorConfig gps;
+    EncoderSensorConfig encoders;
 };
 
 // State estimator settings. The q_* values are continuous-time noise spectral
@@ -63,6 +81,7 @@ struct ExperimentConfig {
     OutputConfig output;
     OutputConfig metrics{true, "metrics.csv"};                      // metrics output
     ProcessNoiseConfig process_noise;                              // true-trajectory noise
+    RobotConfig robot;                                             // robot physical parameters
     SensorsConfig sensors;
     EstimatorConfig estimator;                                     // state estimator
 };
@@ -94,6 +113,11 @@ struct ExperimentConfig {
 //     "sigma_y": 0.1,      // noise spectral density for y [m/sqrt(s)] (must be >= 0)
 //     "sigma_theta": 0.1   // noise spectral density for theta [rad/sqrt(s)] (must be >= 0)
 //   },
+//   "robot": {
+//     "wheel_radius": 0.05,          // wheel radius [m] (must be > 0)
+//     "track_width": 0.30,           // track width [m] (must be > 0)
+//     "counts_per_revolution": 500   // encoder resolution [counts/rev] (must be > 0)
+//   },
 //   "sensors": {
 //     "gps": {
 //       "enabled": true,      // simulate the GPS position sensor
@@ -109,6 +133,14 @@ struct ExperimentConfig {
 //       "output": {
 //         "format": "csv",    // "csv" or "none" (log observations or not)
 //         "path": "gps.csv"
+//       }
+//     },
+//     "encoders": {           // same shape as "gps" minus "noise"
+//       "enabled": true,      // simulate the wheel encoder sensor
+//       "period": 0.02,       // observation period [s] (must be > 0)
+//       "output": {
+//         "format": "csv",    // "csv" or "none" (log observations or not)
+//         "path": "encoders.csv"
 //       }
 //     }
 //   },

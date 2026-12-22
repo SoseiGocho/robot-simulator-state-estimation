@@ -55,6 +55,19 @@ void print_usage(const char* prog) {
         << "                       spike std [m]          (default 1.0)\n"
         << "  --gps-out <csv|none> write GPS CSV output   (default csv)\n"
         << "  --gps-output <path>  GPS CSV path           (default gps.csv)\n"
+        << "  --robot-wheel-radius <val>\n"
+        << "                       wheel radius [m] (default 0.05)\n"
+        << "  --robot-track-width <val>\n"
+        << "                       track width [m] (default 0.30)\n"
+        << "  --robot-counts-per-revolution <val>\n"
+        << "                       encoder resolution [counts/rev] (default 500)\n"
+        << "  --encoders <on|off>  simulate wheel encoders (default on)\n"
+        << "  --encoders-period <val>\n"
+        << "                       encoder sampling period [s] (default 0.02)\n"
+        << "  --encoders-out <csv|none>\n"
+        << "                       write encoder CSV output (default csv)\n"
+        << "  --encoders-output <path>\n"
+        << "                       encoder CSV path       (default encoders.csv)\n"
         << "  --estimator <on|off> run state estimator    (default off)\n"
         << "  --estimator-type <ekf|kf>\n"
         << "                       estimator type         (default ekf)\n"
@@ -118,6 +131,13 @@ int main(int argc, char** argv) {
     std::optional<double> opt_gps_noise_spike_sigma;
     std::optional<bool> opt_gps_out_csv;
     std::optional<std::string> opt_gps_output_path;
+    std::optional<double> opt_robot_wheel_radius;
+    std::optional<double> opt_robot_track_width;
+    std::optional<double> opt_robot_counts_per_revolution;
+    std::optional<bool> opt_encoders_enabled;
+    std::optional<double> opt_encoders_period;
+    std::optional<bool> opt_encoders_out_csv;
+    std::optional<std::string> opt_encoders_output_path;
     std::optional<bool> opt_estimator_enabled;
     std::optional<std::string> opt_estimator_type;
     std::optional<double> opt_estimator_q_x;
@@ -311,6 +331,39 @@ int main(int argc, char** argv) {
             } else {
                 opt_gps_output_path = argv[++i];
             }
+        } else if (arg == "--robot-wheel-radius") {
+            opt_robot_wheel_radius = require_value("--robot-wheel-radius");
+        } else if (arg == "--robot-track-width") {
+            opt_robot_track_width = require_value("--robot-track-width");
+        } else if (arg == "--robot-counts-per-revolution") {
+            opt_robot_counts_per_revolution = require_value("--robot-counts-per-revolution");
+        } else if (arg == "--encoders") {
+            opt_encoders_enabled = require_on_off("--encoders");
+        } else if (arg == "--encoders-period") {
+            opt_encoders_period = require_value("--encoders-period");
+        } else if (arg == "--encoders-out") {
+            if (i + 1 >= argc) {
+                std::cerr << "Error: missing value for --encoders-out\n";
+                ++parse_error;
+            } else {
+                const std::string format = argv[++i];
+                if (format == "csv") {
+                    opt_encoders_out_csv = true;
+                } else if (format == "none") {
+                    opt_encoders_out_csv = false;
+                } else {
+                    std::cerr << "Error: invalid format for --encoders-out: '" << format
+                              << "' (expected 'csv' or 'none')\n";
+                    ++parse_error;
+                }
+            }
+        } else if (arg == "--encoders-output") {
+            if (i + 1 >= argc) {
+                std::cerr << "Error: missing value for --encoders-output\n";
+                ++parse_error;
+            } else {
+                opt_encoders_output_path = argv[++i];
+            }
         } else if (arg == "--estimator") {
             opt_estimator_enabled = require_on_off("--estimator");
         } else if (arg == "--estimator-type") {
@@ -486,6 +539,27 @@ int main(int argc, char** argv) {
     if (opt_gps_output_path) {
         config.sensors.gps.output.path = *opt_gps_output_path;
     }
+    if (opt_robot_wheel_radius) {
+        config.robot.wheel_radius = *opt_robot_wheel_radius;
+    }
+    if (opt_robot_track_width) {
+        config.robot.track_width = *opt_robot_track_width;
+    }
+    if (opt_robot_counts_per_revolution) {
+        config.robot.counts_per_revolution = *opt_robot_counts_per_revolution;
+    }
+    if (opt_encoders_enabled) {
+        config.sensors.encoders.enabled = *opt_encoders_enabled;
+    }
+    if (opt_encoders_period) {
+        config.sensors.encoders.period = *opt_encoders_period;
+    }
+    if (opt_encoders_out_csv) {
+        config.sensors.encoders.output.write_csv = *opt_encoders_out_csv;
+    }
+    if (opt_encoders_output_path) {
+        config.sensors.encoders.output.path = *opt_encoders_output_path;
+    }
     if (opt_process_noise_enabled) {
         config.process_noise.enabled = *opt_process_noise_enabled;
     }
@@ -583,6 +657,12 @@ int main(int argc, char** argv) {
             return 1;
         }
     }
+    if (config.sensors.encoders.enabled && config.sensors.encoders.output.write_csv) {
+        if (!rsse::write_encoder_csv(config.sensors.encoders.output.path,
+                                     result.encoder_observations)) {
+            return 1;
+        }
+    }
     if (config.estimator.enabled && config.estimator.output.write_csv) {
         if (!rsse::write_estimate_csv(config.estimator.output.path, result.estimates)) {
             return 1;
@@ -620,6 +700,16 @@ int main(int argc, char** argv) {
         }
     } else {
         summary << "; GPS disabled";
+    }
+    if (config.sensors.encoders.enabled) {
+        summary << "; Encoders: " << result.encoder_observations.size() << " samples";
+        if (config.sensors.encoders.output.write_csv) {
+            summary << ", wrote " << config.sensors.encoders.output.path;
+        } else {
+            summary << ", no encoder output file written";
+        }
+    } else {
+        summary << "; encoders disabled";
     }
     if (config.estimator.enabled) {
         summary << "; estimator: " << result.estimates.size() << " estimates";

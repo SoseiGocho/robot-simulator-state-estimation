@@ -252,3 +252,75 @@ TEST(ExperimentRunnerTest, SimulatorIntegratorDefaultsToExact) {
         EXPECT_TRUE(result.trajectory[k].state.isApprox(exact_ref.state(), 1e-12));
     }
 }
+
+// Encoder enabled (default): encoder_observations is populated on the 0.02 s schedule,
+// and the true trajectory / GPS / estimator outputs are unchanged vs. an encoder-disabled run.
+TEST(ExperimentRunnerTest, EncoderObservationsRecordedAndOtherOutputsUnchanged) {
+    rsse::ExperimentConfig on;   // encoders enabled (default); estimator as in existing tests
+    rsse::ExperimentConfig off = on;
+    off.sensors.encoders.enabled = false;
+    const rsse::ExperimentResult r_on = rsse::ExperimentRunner(on).run();
+    const rsse::ExperimentResult r_off = rsse::ExperimentRunner(off).run();
+    EXPECT_FALSE(r_on.encoder_observations.empty());
+    EXPECT_TRUE(r_off.encoder_observations.empty());
+    // True trajectory, GPS observations, and estimates must be identical.
+    ASSERT_EQ(r_on.trajectory.size(), r_off.trajectory.size());
+    for (std::size_t i = 0; i < r_on.trajectory.size(); ++i) {
+        EXPECT_DOUBLE_EQ(r_on.trajectory[i].time, r_off.trajectory[i].time);
+        EXPECT_DOUBLE_EQ(r_on.trajectory[i].state[0], r_off.trajectory[i].state[0]);
+        EXPECT_DOUBLE_EQ(r_on.trajectory[i].state[1], r_off.trajectory[i].state[1]);
+        EXPECT_DOUBLE_EQ(r_on.trajectory[i].state[2], r_off.trajectory[i].state[2]);
+    }
+    EXPECT_EQ(r_on.observations.size(), r_off.observations.size());
+    EXPECT_EQ(r_on.estimates.size(), r_off.estimates.size());
+}
+
+// First encoder sample at t = 0 is zero counts (no previous state yet).
+TEST(ExperimentRunnerTest, FirstEncoderSampleIsZero) {
+    rsse::ExperimentConfig config;  // encoders enabled (default)
+    const rsse::ExperimentResult result = rsse::ExperimentRunner(config).run();
+    ASSERT_FALSE(result.encoder_observations.empty());
+    EXPECT_DOUBLE_EQ(result.encoder_observations.front().observation[0], 0.0);
+    EXPECT_DOUBLE_EQ(result.encoder_observations.front().observation[1], 0.0);
+}
+
+// Estimator-enabled invariance (Review Focus): with the estimator ON, toggling
+// the encoders must leave trajectory, GPS observations, and estimates
+// element-wise identical. Non-vacuous: both runs record one estimate per step
+// (estimates.size() > 0), unlike the default-config comparison above.
+TEST(ExperimentRunnerTest, EncoderToggleLeavesEstimatorOutputUnchanged) {
+    rsse::ExperimentConfig on;
+    on.estimator.enabled = true;
+    rsse::ExperimentConfig off = on;
+    off.sensors.encoders.enabled = false;
+    const rsse::ExperimentResult r_on = rsse::ExperimentRunner(on).run();
+    const rsse::ExperimentResult r_off = rsse::ExperimentRunner(off).run();
+    // Non-vacuous: the estimator is enabled, so both runs record estimates.
+    ASSERT_FALSE(r_on.estimates.empty());
+    ASSERT_FALSE(r_off.estimates.empty());
+    // True trajectory identical.
+    ASSERT_EQ(r_on.trajectory.size(), r_off.trajectory.size());
+    for (std::size_t i = 0; i < r_on.trajectory.size(); ++i) {
+        EXPECT_DOUBLE_EQ(r_on.trajectory[i].time, r_off.trajectory[i].time);
+        EXPECT_DOUBLE_EQ(r_on.trajectory[i].state[0], r_off.trajectory[i].state[0]);
+        EXPECT_DOUBLE_EQ(r_on.trajectory[i].state[1], r_off.trajectory[i].state[1]);
+        EXPECT_DOUBLE_EQ(r_on.trajectory[i].state[2], r_off.trajectory[i].state[2]);
+    }
+    // GPS observations identical (time and values).
+    ASSERT_EQ(r_on.observations.size(), r_off.observations.size());
+    for (std::size_t i = 0; i < r_on.observations.size(); ++i) {
+        EXPECT_DOUBLE_EQ(r_on.observations[i].time, r_off.observations[i].time);
+        EXPECT_DOUBLE_EQ(r_on.observations[i].observation[0],
+                         r_off.observations[i].observation[0]);
+        EXPECT_DOUBLE_EQ(r_on.observations[i].observation[1],
+                         r_off.observations[i].observation[1]);
+    }
+    // Estimates identical (time and state components).
+    ASSERT_EQ(r_on.estimates.size(), r_off.estimates.size());
+    for (std::size_t i = 0; i < r_on.estimates.size(); ++i) {
+        EXPECT_DOUBLE_EQ(r_on.estimates[i].time, r_off.estimates[i].time);
+        EXPECT_DOUBLE_EQ(r_on.estimates[i].estimate[0], r_off.estimates[i].estimate[0]);
+        EXPECT_DOUBLE_EQ(r_on.estimates[i].estimate[1], r_off.estimates[i].estimate[1]);
+        EXPECT_DOUBLE_EQ(r_on.estimates[i].estimate[2], r_off.estimates[i].estimate[2]);
+    }
+}

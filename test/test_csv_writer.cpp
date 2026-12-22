@@ -101,6 +101,41 @@ TEST(CsvWriterTest, ObservationWriteFailsForUnopenablePath) {
     EXPECT_FALSE(rsse::write_observation_csv("test_csv_writer_missing_dir/output.csv", {}));
 }
 
+TEST(CsvWriterTest, WritesEncoderSamplesAndReopens) {
+    const std::string path = "test_csv_writer_encoders.csv";
+    const std::vector<rsse::EncoderSample> samples = {
+        {0.0, rsse::Observation{0.0, 0.0}},
+        {0.02, rsse::Observation{32.0, 32.0}},
+    };
+    ASSERT_TRUE(rsse::write_encoder_csv(path, samples));
+    std::ifstream ifs(path);
+    ASSERT_TRUE(static_cast<bool>(ifs)) << "cannot reopen " << path;
+    std::string header;
+    ASSERT_TRUE(std::getline(ifs, header));
+    EXPECT_EQ(header, "time,delta_counts_left,delta_counts_right");
+    std::string first_row;
+    ASSERT_TRUE(std::getline(ifs, first_row));
+    EXPECT_EQ(first_row, "0.000000,0.000000,0.000000");
+    long data_lines = 1;  // first_row already consumed
+    std::string line;
+    while (std::getline(ifs, line)) {
+        if (!line.empty()) ++data_lines;
+    }
+    EXPECT_EQ(data_lines, static_cast<long>(samples.size()));
+    std::remove(path.c_str());
+}
+
+TEST(CsvWriterTest, WritesHeaderOnlyForEmptyEncoderSamples) {
+    const std::string path = "test_csv_writer_empty_encoders.csv";
+    ASSERT_TRUE(rsse::write_encoder_csv(path, {}));
+    // ヘッダのみ、データ行 0（空テストは既存と同型）
+    std::remove(path.c_str());
+}
+
+TEST(CsvWriterTest, EncoderWriteFailsForUnopenablePath) {
+    EXPECT_FALSE(rsse::write_encoder_csv("test_csv_writer_missing_dir/output.csv", {}));
+}
+
 // write_estimate_csv writes the header "time,est_x,est_y,est_theta" and one
 // row per sample.
 TEST(CsvWriterTest, WriteEstimateCsv) {

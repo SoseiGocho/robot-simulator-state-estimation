@@ -31,6 +31,18 @@ struct ObservationSample {
 // Returns true on success, false on failure (for example when the file cannot be opened).
 bool write_observation_csv(const std::string& path, const std::vector<ObservationSample>& samples);
 
+// A single recorded encoder observation: the simulation time and the observed
+// wheel tick increments (ΔC_L, ΔC_R) [counts].
+struct EncoderSample {
+    double time;
+    Observation observation;
+};
+
+// Serialize encoder observations to a headered CSV file with the header
+// "time,delta_counts_left,delta_counts_right". An existing file at `path` is overwritten.
+// Returns true on success, false on failure (for example when the file cannot be opened).
+bool write_encoder_csv(const std::string& path, const std::vector<EncoderSample>& samples);
+
 // A single recorded state estimate: the simulation time and the estimated
 // state (x, y, theta).
 struct EstimateSample {

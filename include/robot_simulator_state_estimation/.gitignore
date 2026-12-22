@@ -6,6 +6,7 @@
 !/angle.hpp
 !/config.hpp
 !/csv_writer.hpp
+!/encoder_sensor.hpp
 !/experiment_runner.hpp
 !/gps_sensor.hpp
 !/integrator.hpp

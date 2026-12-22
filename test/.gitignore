@@ -14,6 +14,7 @@
 !/test_integrator.cpp
 !/test_kinematics.cpp
 !/test_gps_sensor.cpp
+!/test_encoder_sensor.cpp
 !/test_noise_model.cpp
 !/test_noisy_simulator.cpp
 !/test_observation_schedule.cpp
