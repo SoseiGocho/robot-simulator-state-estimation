@@ -657,7 +657,7 @@ int main(int argc, char** argv) {
             return 1;
         }
     }
-    if (config.sensors.encoders.output.write_csv) {
+    if (config.sensors.encoders.enabled && config.sensors.encoders.output.write_csv) {
         if (!rsse::write_encoder_csv(config.sensors.encoders.output.path,
                                      result.encoder_observations)) {
             return 1;
