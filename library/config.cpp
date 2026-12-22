@@ -314,6 +314,56 @@ bool parse_gps(const json& gps, GpsSensorConfig& config, std::string& error) {
     return true;
 }
 
+// Parse the robot section: "wheel_radius", "track_width",
+// "counts_per_revolution". The values themselves are validated by
+// validate_experiment_config.
+bool parse_robot(const json& robot, RobotConfig& config, std::string& error) {
+    if (!require_object(robot, "'robot'", error)) {
+        return false;
+    }
+    static const std::vector<std::string> allowed = {"wheel_radius", "track_width",
+                                                     "counts_per_revolution"};
+    if (!reject_unknown_keys(robot, allowed, error)) {
+        return false;
+    }
+    if (!read_optional_number(robot, "wheel_radius", config.wheel_radius, error)) {
+        return false;
+    }
+    if (!read_optional_number(robot, "track_width", config.track_width, error)) {
+        return false;
+    }
+    if (!read_optional_number(robot, "counts_per_revolution", config.counts_per_revolution,
+                              error)) {
+        return false;
+    }
+    return true;
+}
+
+// Parse the encoder sensor section: "enabled", "period", "output".
+bool parse_encoders(const json& encoders, EncoderSensorConfig& config, std::string& error) {
+    if (!require_object(encoders, "'sensors.encoders'", error)) {
+        return false;
+    }
+    static const std::vector<std::string> allowed = {"enabled", "period", "output"};
+    if (!reject_unknown_keys(encoders, allowed, error)) {
+        return false;
+    }
+
+    if (!read_optional_bool(encoders, "enabled", config.enabled, error)) {
+        return false;
+    }
+    if (!read_optional_number(encoders, "period", config.period, error)) {
+        return false;
+    }
+
+    auto output_it = encoders.find("output");
+    if (output_it != encoders.end()
+        && !parse_output_object(*output_it, "'sensors.encoders.output'", config.output, error)) {
+        return false;
+    }
+    return true;
+}
+
 // Parse the process_noise section: "enabled", "sigma_x", "sigma_y",
 // "sigma_theta". The sigmas are continuous-time noise spectral densities;
 // the values themselves are validated by validate_experiment_config.
@@ -345,13 +395,18 @@ bool parse_sensors(const json& sensors, ExperimentConfig& config, std::string& e
     if (!require_object(sensors, "'sensors'", error)) {
         return false;
     }
-    static const std::vector<std::string> allowed = {"gps"};
+    static const std::vector<std::string> allowed = {"gps", "encoders"};
     if (!reject_unknown_keys(sensors, allowed, error)) {
         return false;
     }
 
     auto gps_it = sensors.find("gps");
     if (gps_it != sensors.end() && !parse_gps(*gps_it, config.sensors.gps, error)) {
+        return false;
+    }
+    auto encoders_it = sensors.find("encoders");
+    if (encoders_it != sensors.end()
+        && !parse_encoders(*encoders_it, config.sensors.encoders, error)) {
         return false;
     }
     return true;
@@ -442,7 +497,8 @@ bool parse_experiment_config_json(const std::string& json_text,
     }
 
     static const std::vector<std::string> allowed_top = {"simulator", "output", "metrics",
-                                                         "process_noise", "sensors", "estimator"};
+                                                         "process_noise", "robot", "sensors",
+                                                         "estimator"};
     if (!reject_unknown_keys(document, allowed_top, error)) {
         return false;
     }
@@ -464,6 +520,10 @@ bool parse_experiment_config_json(const std::string& json_text,
     }
     auto pn_it = document.find("process_noise");
     if (pn_it != document.end() && !parse_process_noise(*pn_it, parsed.process_noise, error)) {
+        return false;
+    }
+    auto robot_it = document.find("robot");
+    if (robot_it != document.end() && !parse_robot(*robot_it, parsed.robot, error)) {
         return false;
     }
     auto sensors_it = document.find("sensors");
@@ -592,6 +652,21 @@ bool validate_experiment_config(const ExperimentConfig& config, std::string& err
         return false;
     }
 
+    // Robot parameters (used by the EncoderSensor; must be positive).
+    const RobotConfig& robot = config.robot;
+    if (!std::isfinite(robot.wheel_radius) || !(robot.wheel_radius > 0.0)) {
+        error = "robot.wheel_radius must be a positive finite number";
+        return false;
+    }
+    if (!std::isfinite(robot.track_width) || !(robot.track_width > 0.0)) {
+        error = "robot.track_width must be a positive finite number";
+        return false;
+    }
+    if (!std::isfinite(robot.counts_per_revolution) || !(robot.counts_per_revolution > 0.0)) {
+        error = "robot.counts_per_revolution must be a positive finite number";
+        return false;
+    }
+
     // Sensor settings.
     const GpsSensorConfig& gps = config.sensors.gps;
     if (!std::isfinite(gps.period) || !(gps.period > 0.0)) {
@@ -628,6 +703,12 @@ bool validate_experiment_config(const ExperimentConfig& config, std::string& err
             error = "sensors.gps.noise.types contains duplicate type '" + type + "'";
             return false;
         }
+    }
+
+    const EncoderSensorConfig& encoders = config.sensors.encoders;
+    if (!std::isfinite(encoders.period) || !(encoders.period > 0.0)) {
+        error = "sensors.encoders.period must be a positive finite number";
+        return false;
     }
     return true;
 }

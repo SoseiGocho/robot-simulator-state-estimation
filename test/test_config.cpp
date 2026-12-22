@@ -778,3 +778,70 @@ TEST(ExperimentConfigTest, IntegratorValidation) {
     config.estimator.integrator = "rk4";
     EXPECT_TRUE(rsse::validate_experiment_config(config, error)) << error;
 }
+
+// --- Robot / encoder sensor configuration ---
+
+// Robot section absent: defaults are used.
+TEST(ExperimentConfigTest, RobotDefaultsWhenSectionAbsent) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    ASSERT_TRUE(rsse::parse_experiment_config_json("{}", config, error)) << error;
+    EXPECT_DOUBLE_EQ(config.robot.wheel_radius, 0.05);
+    EXPECT_DOUBLE_EQ(config.robot.track_width, 0.30);
+    EXPECT_DOUBLE_EQ(config.robot.counts_per_revolution, 500);
+}
+
+// Encoder section absent: enabled by default at 50 Hz, like GPS.
+TEST(ExperimentConfigTest, EncoderSensorDefaultsWhenSectionAbsent) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    ASSERT_TRUE(rsse::parse_experiment_config_json("{}", config, error)) << error;
+    EXPECT_TRUE(config.sensors.encoders.enabled);
+    EXPECT_DOUBLE_EQ(config.sensors.encoders.period, 0.02);
+    EXPECT_TRUE(config.sensors.encoders.output.write_csv);
+    EXPECT_EQ(config.sensors.encoders.output.path, "encoders.csv");
+}
+
+// An explicit robot + encoder section parses every field.
+TEST(ExperimentConfigTest, ParsesExplicitRobotAndEncoderSection) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    ASSERT_TRUE(rsse::parse_experiment_config_json(
+        R"({"robot": {"wheel_radius": 0.1, "track_width": 0.4, "counts_per_revolution": 1000},
+            "sensors": {"encoders": {"enabled": false, "period": 0.05,
+               "output": {"format": "none", "path": "enc.csv"}}}})", config, error)) << error;
+    EXPECT_DOUBLE_EQ(config.robot.wheel_radius, 0.1);
+    EXPECT_DOUBLE_EQ(config.robot.track_width, 0.4);
+    EXPECT_DOUBLE_EQ(config.robot.counts_per_revolution, 1000);
+    EXPECT_FALSE(config.sensors.encoders.enabled);
+    EXPECT_DOUBLE_EQ(config.sensors.encoders.period, 0.05);
+    EXPECT_FALSE(config.sensors.encoders.output.write_csv);
+    EXPECT_EQ(config.sensors.encoders.output.path, "enc.csv");
+}
+
+// Unknown keys are rejected in both sections.
+TEST(ExperimentConfigTest, RejectsUnknownRobotAndEncoderKeys) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    EXPECT_FALSE(rsse::parse_experiment_config_json(
+        R"({"robot": {"wheal_radius": 0.1}})", config, error));
+    EXPECT_FALSE(rsse::parse_experiment_config_json(
+        R"({"sensors": {"encoders": {"nooze": true}}})", config, error));
+}
+
+// validate_experiment_config rejects non-positive robot params and encoder period.
+TEST(ExperimentConfigTest, ValidatesRobotAndEncoderSettings) {
+    rsse::ExperimentConfig config;
+    std::string error;
+    EXPECT_TRUE(rsse::validate_experiment_config(config, error)) << error;  // defaults valid
+    config.robot.wheel_radius = 0.0;  // must be > 0
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.robot.wheel_radius = 0.05;
+    config.robot.counts_per_revolution = -1.0;  // must be > 0
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.robot.counts_per_revolution = 500;
+    config.sensors.encoders.period = 0.0;  // must be > 0
+    EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+    config.sensors.encoders.period = 0.02;
+    EXPECT_TRUE(rsse::validate_experiment_config(config, error)) << error;
+}
