@@ -50,3 +50,20 @@ TEST(EncoderSensorTest, SubCountMotionQuantizesToZero) {
     EXPECT_DOUBLE_EQ(obs[0], 0.0);
     EXPECT_DOUBLE_EQ(obs[1], 0.0);
 }
+
+// Heading wrap across the ±π boundary: prev θ=3.1, curr θ=-3.1 is a short
+// forward rotation Δθ = normalize_angle(-6.2) = 2π - 6.2 ≈ +0.0832 rad, NOT
+// the long backward rotation of ≈ -6.2 rad. With position fixed, chord = 0 so
+// ds = 0; the wheel split gives ±(b/2)Δθ = ±0.012478 m, which at
+// 5000/π ≈ 1591.549 counts/m is ±19.859 -> round = ±20. The unwrapped
+// (long-way) Δθ would instead give ∓1480 counts, so these exact values only
+// arise from the wrapped interpretation.
+TEST(EncoderSensorTest, WrapsHeadingAcrossPiBoundary) {
+    rsse::EncoderSensor sensor(rsse::RobotConfig{0.05, 0.30, 500});
+    rsse::State prev; prev << 0.0, 0.0, 3.1;
+    rsse::State curr; curr << 0.0, 0.0, -3.1;
+    sensor.observe(prev);
+    const rsse::Observation obs = sensor.observe(curr);
+    EXPECT_DOUBLE_EQ(obs[0], -20.0);  // delta_C_L (inner wheel, backward)
+    EXPECT_DOUBLE_EQ(obs[1], 20.0);   // delta_C_R (outer wheel, forward)
+}
