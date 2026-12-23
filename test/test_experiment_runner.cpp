@@ -532,3 +532,83 @@ TEST(ExperimentRunnerTest, StepSequenceMatchesRun) {
         EXPECT_TRUE(actual.observations[i].observation.isApprox(expected.observations[i].observation));
     }
 }
+
+// Fusion enabled (estimator + encoders + GPS, noise off, fixed control):
+// the result() of a reset() + step() sequence matches run()'s result()
+// element by element — proving the ZOH odometry_control_ prediction path
+// behaves identically through the shared advance() (Review Focus: the
+// estimator prediction control branch, commanded vs measured).
+TEST(ExperimentRunnerTest, FusionStepSequenceMatchesRun) {
+    rsse::ExperimentConfig config;  // encoders on (default)
+    config.estimator.enabled = true;
+    config.process_noise.enabled = false;
+    config.sensors.gps.noise.enabled = false;
+    const rsse::ExperimentResult expected = rsse::ExperimentRunner(config).run();
+
+    rsse::ExperimentRunner runner(config);
+    runner.reset(config);
+    const long n_steps = std::lround(*config.simulation.duration / config.simulation.dt);
+    for (long k = 0; k < n_steps; ++k) {
+        ASSERT_TRUE(runner.step(config.control).has_value());
+    }
+    const rsse::ExperimentResult actual = runner.result();
+    EXPECT_EQ(actual.warnings, expected.warnings);
+    ASSERT_EQ(actual.trajectory.size(), expected.trajectory.size());
+    for (std::size_t i = 0; i < expected.trajectory.size(); ++i) {
+        EXPECT_DOUBLE_EQ(actual.trajectory[i].time, expected.trajectory[i].time);
+        EXPECT_TRUE(actual.trajectory[i].state.isApprox(expected.trajectory[i].state));
+    }
+    ASSERT_EQ(actual.observations.size(), expected.observations.size());
+    for (std::size_t i = 0; i < expected.observations.size(); ++i) {
+        EXPECT_DOUBLE_EQ(actual.observations[i].time, expected.observations[i].time);
+        EXPECT_TRUE(actual.observations[i].observation.isApprox(expected.observations[i].observation));
+    }
+    ASSERT_EQ(actual.encoder_observations.size(), expected.encoder_observations.size());
+    for (std::size_t i = 0; i < expected.encoder_observations.size(); ++i) {
+        EXPECT_DOUBLE_EQ(actual.encoder_observations[i].time, expected.encoder_observations[i].time);
+        EXPECT_TRUE(actual.encoder_observations[i].observation.isApprox(expected.encoder_observations[i].observation));
+    }
+    ASSERT_EQ(actual.estimates.size(), expected.estimates.size());
+    for (std::size_t i = 0; i < expected.estimates.size(); ++i) {
+        EXPECT_DOUBLE_EQ(actual.estimates[i].time, expected.estimates[i].time);
+        EXPECT_TRUE(actual.estimates[i].estimate.isApprox(expected.estimates[i].estimate));
+    }
+}
+
+// Fusion disabled (estimator on, encoders off): equivalence of the
+// commanded-control prediction branch; the "encoders are disabled"
+// warning must match as well.
+TEST(ExperimentRunnerTest, NoFusionStepSequenceMatchesRun) {
+    rsse::ExperimentConfig config;
+    config.estimator.enabled = true;
+    config.sensors.encoders.enabled = false;
+    config.process_noise.enabled = false;
+    config.sensors.gps.noise.enabled = false;
+    const rsse::ExperimentResult expected = rsse::ExperimentRunner(config).run();
+
+    rsse::ExperimentRunner runner(config);
+    runner.reset(config);
+    const long n_steps = std::lround(*config.simulation.duration / config.simulation.dt);
+    for (long k = 0; k < n_steps; ++k) {
+        ASSERT_TRUE(runner.step(config.control).has_value());
+    }
+    const rsse::ExperimentResult actual = runner.result();
+    EXPECT_EQ(actual.warnings, expected.warnings);
+    ASSERT_EQ(actual.trajectory.size(), expected.trajectory.size());
+    for (std::size_t i = 0; i < expected.trajectory.size(); ++i) {
+        EXPECT_DOUBLE_EQ(actual.trajectory[i].time, expected.trajectory[i].time);
+        EXPECT_TRUE(actual.trajectory[i].state.isApprox(expected.trajectory[i].state));
+    }
+    ASSERT_EQ(actual.observations.size(), expected.observations.size());
+    for (std::size_t i = 0; i < expected.observations.size(); ++i) {
+        EXPECT_DOUBLE_EQ(actual.observations[i].time, expected.observations[i].time);
+        EXPECT_TRUE(actual.observations[i].observation.isApprox(expected.observations[i].observation));
+    }
+    // Encoders disabled on both sides: both vectors are empty.
+    ASSERT_EQ(actual.encoder_observations.size(), expected.encoder_observations.size());
+    ASSERT_EQ(actual.estimates.size(), expected.estimates.size());
+    for (std::size_t i = 0; i < expected.estimates.size(); ++i) {
+        EXPECT_DOUBLE_EQ(actual.estimates[i].time, expected.estimates[i].time);
+        EXPECT_TRUE(actual.estimates[i].estimate.isApprox(expected.estimates[i].estimate));
+    }
+}
