@@ -5,6 +5,7 @@
 #include "robot_simulator_state_estimation/simulator.hpp"
 #include "robot_simulator_state_estimation/type.hpp"
 
+#include <cmath>
 #include <cstddef>
 #include <string>
 
@@ -284,11 +285,13 @@ TEST(ExperimentRunnerTest, FirstEncoderSampleIsZero) {
     EXPECT_DOUBLE_EQ(result.encoder_observations.front().observation[1], 0.0);
 }
 
-// Estimator-enabled invariance (Review Focus): with the estimator ON, toggling
-// the encoders must leave trajectory, GPS observations, and estimates
-// element-wise identical. Non-vacuous: both runs record one estimate per step
-// (estimates.size() > 0), unlike the default-config comparison above.
-TEST(ExperimentRunnerTest, EncoderToggleLeavesEstimatorOutputUnchanged) {
+// Encoder toggle with the estimator ON (Task 4 odometry fusion): the true
+// trajectory and GPS observations are unchanged, but the estimates now differ
+// — with encoders on the estimator predicts under the ZOH wheel-odometry
+// velocity (starting at (0,0)), with encoders off under the commanded control.
+// The pre-fusion invariant "encoder toggle never changes estimator output" no
+// longer holds by design; the encoders-off run also surfaces a warning.
+TEST(ExperimentRunnerTest, EncoderToggleChangesEstimatesWithOdometryFusion) {
     rsse::ExperimentConfig on;
     on.estimator.enabled = true;
     rsse::ExperimentConfig off = on;
@@ -315,12 +318,67 @@ TEST(ExperimentRunnerTest, EncoderToggleLeavesEstimatorOutputUnchanged) {
         EXPECT_DOUBLE_EQ(r_on.observations[i].observation[1],
                          r_off.observations[i].observation[1]);
     }
-    // Estimates identical (time and state components).
+    // Estimates differ: at t = dt the encoders-on run predicts under (0,0)
+    // (initial odometry velocity) while the encoders-off run predicts under
+    // the commanded control.
     ASSERT_EQ(r_on.estimates.size(), r_off.estimates.size());
-    for (std::size_t i = 0; i < r_on.estimates.size(); ++i) {
-        EXPECT_DOUBLE_EQ(r_on.estimates[i].time, r_off.estimates[i].time);
-        EXPECT_DOUBLE_EQ(r_on.estimates[i].estimate[0], r_off.estimates[i].estimate[0]);
-        EXPECT_DOUBLE_EQ(r_on.estimates[i].estimate[1], r_off.estimates[i].estimate[1]);
-        EXPECT_DOUBLE_EQ(r_on.estimates[i].estimate[2], r_off.estimates[i].estimate[2]);
-    }
+    EXPECT_FALSE(r_on.estimates[1].estimate.isApprox(r_off.estimates[1].estimate, 0.0));
+    // The encoders-off run warns; the encoders-on run does not.
+    EXPECT_TRUE(r_on.warnings.empty());
+    ASSERT_EQ(r_off.warnings.size(), 1u);
+}
+
+// Initial odometry velocity is zero: with encoders on, the first predict uses
+// control (0,0), so estimates[1] (t = dt) stays at initial_state. With encoders
+// off, predict uses config_.control, so estimates[1] moves. The difference proves
+// the odometry path is active.
+TEST(ExperimentRunnerTest, InitialOdometryVelocityIsZero) {
+    rsse::ExperimentConfig on;   // encoders on (default), estimator on
+    on.estimator.enabled = true;
+    on.sensors.gps.noise.enabled = false;  // deterministic GPS snaps
+    rsse::ExperimentConfig off = on;
+    off.sensors.encoders.enabled = false;
+
+    const rsse::ExperimentResult r_on = rsse::ExperimentRunner(on).run();
+    const rsse::ExperimentResult r_off = rsse::ExperimentRunner(off).run();
+
+    // encoders on: first predict uses (0,0) -> estimate stays at initial_state.
+    EXPECT_NEAR(r_on.estimates[1].estimate[0], on.initial_state[0], 1e-9);
+    EXPECT_NEAR(r_on.estimates[1].estimate[1], on.initial_state[1], 1e-9);
+    // encoders off: first predict uses config_.control -> estimate moves.
+    const double moved = std::abs(r_off.estimates[1].estimate[0] - on.initial_state[0]);
+    EXPECT_GE(moved, 0.005);
+}
+
+// Pure-odometry dead reckoning when GPS is disabled: observations empty,
+// estimates still produced, and the initial (0,0) transient persists
+// (no GPS correction), so final error is bounded but nonzero.
+TEST(ExperimentRunnerTest, PureOdometryDeadReckoningWhenGpsDisabled) {
+    rsse::ExperimentConfig config;  // encoders on (default)
+    config.estimator.enabled = true;
+    config.sensors.gps.enabled = false;
+    const rsse::ExperimentResult result = rsse::ExperimentRunner(config).run();
+
+    EXPECT_TRUE(result.observations.empty());
+    const std::size_t n_steps = std::lround(
+        config.simulation.duration / config.simulation.dt);
+    EXPECT_EQ(result.estimates.size(), n_steps + 1);
+    // Final estimate is close to truth but not exact (initial transient remains).
+    const double err = (result.estimates.back().estimate.head<2>()
+                        - result.trajectory.back().state.head<2>()).norm();
+    EXPECT_GT(err, 1e-3);
+    EXPECT_LT(err, 1.0);
+}
+
+// Estimator enabled without encoders: a warning is surfaced and the run completes
+// using the commanded control for prediction.
+TEST(ExperimentRunnerTest, WarnsWhenEstimatorEnabledWithoutEncoders) {
+    rsse::ExperimentConfig config;  // estimator on, encoders off
+    config.estimator.enabled = true;
+    config.sensors.encoders.enabled = false;
+    const rsse::ExperimentResult result = rsse::ExperimentRunner(config).run();
+
+    ASSERT_EQ(result.warnings.size(), 1u);
+    EXPECT_NE(result.warnings[0].find("encoders"), std::string::npos);
+    EXPECT_FALSE(result.estimates.empty());
 }

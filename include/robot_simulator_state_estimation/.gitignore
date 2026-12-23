@@ -16,6 +16,7 @@
 !/noise_model.hpp
 !/noisy_simulator.hpp
 !/observation_schedule.hpp
+!/odometry.hpp
 !/process_noise.hpp
 !/rng_streams.hpp
 !/simulator.hpp

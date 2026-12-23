@@ -107,6 +107,48 @@ TEST(RK4IntegratorTest, JacobianMatchesFiniteDifference) {
     EXPECT_TRUE(analytic.isApprox(numeric, 1e-5));
 }
 
+// --- control Jacobian numeric validation ---
+
+// Control Jacobian matches central differences of step() w.r.t. control.
+void expect_control_jacobian_matches_numeric(
+        const rsse::Integrator& integrator, const rsse::State& x,
+        const rsse::Control& u, double dt) {
+    const Eigen::Matrix<double,3,2> G = integrator.control_jacobian(x, u, dt);
+    const double eps = 1e-6;
+    for (int i = 0; i < 2; ++i) {
+        rsse::Control up = u, um = u;
+        up[i] += eps; um[i] -= eps;
+        const rsse::State sp = integrator.step(x, up, dt);
+        const rsse::State sm = integrator.step(x, um, dt);
+        const Eigen::Vector3d numeric = (sp - sm) / (2.0 * eps);
+        for (int r = 0; r < 3; ++r) {
+            EXPECT_NEAR(G(r, i), numeric[r], 1e-7)
+                << "integrator row " << r << " col " << i;
+        }
+    }
+}
+
+TEST(IntegratorTest, EulerControlJacobianNumeric) {
+    rsse::EulerIntegrator e(std::make_unique<rsse::UnicycleKinematics>());
+    rsse::State x; x << 1.0, -2.0, 0.5;
+    rsse::Control u; u << -1.0, 0.4;  // v < 0, omega != 0
+    expect_control_jacobian_matches_numeric(e, x, u, 0.01);
+}
+
+TEST(IntegratorTest, Rk4ControlJacobianNumeric) {
+    rsse::RK4Integrator r(std::make_unique<rsse::UnicycleKinematics>());
+    rsse::State x; x << 0.0, 0.0, 0.9;
+    rsse::Control u; u << 2.0, -0.3;
+    expect_control_jacobian_matches_numeric(r, x, u, 0.01);
+}
+
+TEST(IntegratorTest, ExactControlJacobianNumeric) {
+    rsse::ExactIntegrator ex;  // exact discards kinematics
+    rsse::State x; x << 0.0, 0.0, 0.3;
+    rsse::Control u; u << 1.0, 0.5;
+    expect_control_jacobian_matches_numeric(ex, x, u, 0.01);
+}
+
 // --- create_integrator ---
 
 // Each name builds the matching integrator; with omega != 0 the schemes

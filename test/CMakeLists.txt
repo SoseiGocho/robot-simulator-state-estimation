@@ -252,3 +252,18 @@ add_test(
     NAME test_metrics
     COMMAND test_metrics
 )
+
+add_executable(test_odometry
+    test_odometry.cpp
+)
+
+target_link_libraries(test_odometry
+    PRIVATE
+        robot_simulator_state_estimation_lib
+        GTest::gtest_main
+)
+
+add_test(
+    NAME test_odometry
+    COMMAND test_odometry
+)

@@ -108,6 +108,106 @@ TEST(KalmanFilterTest, CovarianceUsesPrePredictionJacobian) {
     EXPECT_TRUE(filter.covariance().isApprox(F * P0 * F.transpose(), kTol));
 }
 
+// Regression guard: with control_covariance left at its default (Zero), the
+// covariance after predict must be bit-identical to the process-noise-only
+// propagation P = F P0 F^T + diag(q^2 * dt) that existed before control
+// noise was added.
+TEST(KalmanFilterTest, ZeroControlCovarianceLeavesQUnchanged) {
+    const rsse::State x0{0.0, 0.0, 0.5};
+    Eigen::Matrix3d P0;
+    P0 << 4.0, 1.0, 0.0,
+          1.0, 2.0, 0.5,
+          0.0, 0.5, 3.0;
+    Eigen::Matrix3d q_density = Eigen::Matrix3d::Zero();
+    q_density(0, 0) = 0.1;
+    q_density(1, 1) = 0.2;
+    q_density(2, 2) = 0.3;
+    rsse::KalmanFilter filter(x0, P0, q_density, Eigen::Matrix2d::Zero());
+
+    const double dt = 0.1;
+    const rsse::Control u{1.0, 0.0};
+
+    // F at the pre-prediction estimate (theta = 0.5):
+    // F = [1, 0, -v sin(theta) dt; 0, 1, v cos(theta) dt; 0, 0, 1]
+    const double s = std::sin(0.5);
+    const double c = std::cos(0.5);
+    Eigen::Matrix3d F;
+    F << 1.0, 0.0, -s * dt,
+         0.0, 1.0,  c * dt,
+         0.0, 0.0,  1.0;
+    // Q = diag(q^2 * dt) from the spectral density.
+    Eigen::Matrix3d Q = Eigen::Matrix3d::Zero();
+    Q(0, 0) = 0.1 * 0.1 * dt;
+    Q(1, 1) = 0.2 * 0.2 * dt;
+    Q(2, 2) = 0.3 * 0.3 * dt;
+    const Eigen::Matrix3d expected = F * P0 * F.transpose() + Q;
+
+    filter.predict(u, dt);
+    // Bit-exact: adding G * 0 * G^T must not perturb a single bit of Q.
+    EXPECT_TRUE((filter.covariance().array() == expected.array()).all());
+}
+
+// Euler, state (0,0,0), control (0,0): F = I, G = [[dt,0],[0,0],[0,dt]].
+// P_after = P0 + diag(dt^2*sigma_v^2, 0, dt^2*sigma_w^2).
+TEST(KalmanFilterTest, ControlCovarianceAddsToQ) {
+    const double dt = 0.01;
+    const double sigma_v = 0.006415, sigma_w = 0.021392;
+    Eigen::Matrix2d sigma_u;
+    sigma_u << sigma_v * sigma_v, 0.0, 0.0, sigma_w * sigma_w;
+    const rsse::State x0 = rsse::State::Zero();
+    const Eigen::Matrix3d P0 = Eigen::Matrix3d::Identity();
+    rsse::KalmanFilter kf(x0, P0, /*q_density=*/Eigen::Matrix3d::Zero(),
+                          /*R=*/Eigen::Matrix2d::Zero(),
+                          /*integrator=*/std::make_unique<rsse::EulerIntegrator>(
+                              std::make_unique<rsse::UnicycleKinematics>()),
+                          sigma_u);
+    const rsse::Control u = rsse::Control::Zero();
+    kf.predict(u, dt);
+    // F = I (state 0, control 0, Euler), G = [[dt,0],[0,0],[0,dt]]
+    // Q = G Sigma_u G^T = diag(dt^2 sigma_v^2, 0, dt^2 sigma_w^2)
+    Eigen::Matrix3d expected = P0;
+    expected(0, 0) += dt * dt * sigma_v * sigma_v;
+    expected(2, 2) += dt * dt * sigma_w * sigma_w;
+    EXPECT_TRUE((kf.covariance() - expected).isZero(1e-12));
+}
+
+// theta != 0: G = [[cos(theta)*dt, 0],[sin(theta)*dt, 0],[0, dt]], so the
+// control noise lands on both x and y with a sin/cos split instead of only
+// on x. State (0,0,theta), control (0,0): F = I (v = 0 kills the state
+// Jacobian), P_after = P0 + G Sigma_u G^T.
+TEST(KalmanFilterTest, ControlCovarianceUsesThetaDependentG) {
+    const double dt = 0.01;
+    const double sigma_v = 0.006415, sigma_w = 0.021392;
+    Eigen::Matrix2d sigma_u;
+    sigma_u << sigma_v * sigma_v, 0.0, 0.0, sigma_w * sigma_w;
+    const double theta = 0.5;
+    const rsse::State x0{0.0, 0.0, theta};
+    const Eigen::Matrix3d P0 = Eigen::Matrix3d::Identity();
+    rsse::KalmanFilter kf(x0, P0, /*q_density=*/Eigen::Matrix3d::Zero(),
+                          /*R=*/Eigen::Matrix2d::Zero(),
+                          /*integrator=*/std::make_unique<rsse::EulerIntegrator>(
+                              std::make_unique<rsse::UnicycleKinematics>()),
+                          sigma_u);
+    const rsse::Control u = rsse::Control::Zero();
+    kf.predict(u, dt);
+    // Q = G Sigma_u G^T with G = [[cos(theta)*dt, 0], [sin(theta)*dt, 0],
+    //                             [0, dt]]:
+    //   Q(0,0) = cos^2(theta) dt^2 sigma_v^2
+    //   Q(0,1) = Q(1,0) = sin(theta)cos(theta) dt^2 sigma_v^2
+    //   Q(1,1) = sin^2(theta) dt^2 sigma_v^2
+    //   Q(2,2) = dt^2 sigma_w^2
+    const double c = std::cos(theta);
+    const double s = std::sin(theta);
+    const double dv = dt * dt * sigma_v * sigma_v;
+    Eigen::Matrix3d expected = P0;
+    expected(0, 0) += c * c * dv;
+    expected(0, 1) += s * c * dv;
+    expected(1, 0) += s * c * dv;
+    expected(1, 1) += s * s * dv;
+    expected(2, 2) += dt * dt * sigma_w * sigma_w;
+    EXPECT_TRUE((kf.covariance() - expected).isZero(1e-12));
+}
+
 // Update with an exact observation and R = 0 leaves the state unchanged and
 // keeps covariance finite.
 TEST(KalmanFilterTest, ExactObservationZeroNoise) {
