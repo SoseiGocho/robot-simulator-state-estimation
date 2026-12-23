@@ -331,7 +331,7 @@ def build_command(binary: Path, args: argparse.Namespace, run_dir: Path) -> list
     if args.robot_counts_per_revolution is not None:
         cmd.extend(["--robot-counts-per-revolution",
                     str(args.robot_counts_per_revolution)])
-    if args.encoders:
+    if args.encoders is not None:
         cmd.extend(["--encoders", args.encoders])
     if args.encoders_period is not None:
         cmd.extend(["--encoders-period", str(args.encoders_period)])
@@ -366,7 +366,8 @@ def build_command(binary: Path, args: argparse.Namespace, run_dir: Path) -> list
     # Force CSV output into the run directory (overrides config file values).
     cmd.extend(["--output", str(run_dir / "output.csv")])
     cmd.extend(["--gps-output", str(run_dir / "gps.csv")])
-    # Encoder output path is not a runner flag; force it like the ones above.
+    # Encoder output path is not a runner flag; force it like the ones above
+    # (harmless when the encoder is disabled).
     cmd.extend(["--encoders-output", str(run_dir / "encoders.csv")])
     # The estimator output path is not a runner flag; force it like the ones
     # above (harmless when the estimator is disabled).
