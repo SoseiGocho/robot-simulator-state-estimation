@@ -77,8 +77,14 @@ struct StepFrame {
 //
 // The runner is re-runnable: run() re-initializes every component and
 // clears all accumulated state, so repeated calls start fresh experiments.
-// reset(config) does the same and returns the t = 0 StepFrame for
-// interactive use; result() exposes the accumulated data at any time.
+// Interactive use goes through reset(config) — which rebuilds everything
+// and returns the t = 0 StepFrame — and step(control), which advances one
+// dt and returns that step's frame (nullopt at the end of a bounded run;
+// frames forever when duration is unbounded). result() exposes the
+// accumulated data at any time. step() always advances exactly one dt:
+// wall-clock synchronization is the caller's responsibility (the WebUI
+// accumulates real elapsed time and calls step() whenever it reaches dt),
+// which keeps the C++ side fixed-time stepping and deterministic.
 //
 // Not copyable or movable: the members include unique_ptrs, and the
 // NoisySimulator holds a non-owning pointer to rng_streams_, which must
@@ -120,6 +126,30 @@ public:
     // settings.
     StepFrame reset(const ExperimentConfig& config) {
         return initialize(config);
+    }
+
+    // Advances the simulation by one dt under `control` and returns the
+    // resulting StepFrame. Bounded runs (simulation.duration set) return
+    // nullopt once the end is reached (done signal); unbounded runs
+    // (duration = nullopt) supply frames indefinitely — stopping is the
+    // caller's responsibility. Throws std::logic_error when called before
+    // reset() (or run()). The control drives the simulator; when odometry
+    // fusion is active the estimator predicts under the measured odometry
+    // velocity instead of the commanded control. Wall-clock synchronization
+    // is the caller's responsibility: step() always advances exactly one dt
+    // (fixed-time stepping keeps the C++ side deterministic).
+    std::optional<StepFrame> step(const Control& control) {
+        if (!simulator_.has_value()) {
+            throw std::logic_error("step() requires reset() first");
+        }
+        if (config_.simulation.duration.has_value()) {
+            const long n_steps = static_cast<long>(
+                std::lround(*config_.simulation.duration / config_.simulation.dt));
+            if (static_cast<long>(step_count_) >= n_steps) {
+                return std::nullopt;
+            }
+        }
+        return advance(control);
     }
 
     // Returns everything accumulated so far (trajectory, observations,
@@ -258,8 +288,10 @@ private:
     }
 
     // Advances the simulation by one dt under `control` and appends the
-    // trajectory point, any due observations, and the estimate.
-    void advance(const Control& control) {
+    // trajectory point, any due observations, and the estimate. Returns the
+    // StepFrame for this step (same structure as reset()'s t = 0 frame);
+    // run() ignores it.
+    StepFrame advance(const Control& control) {
         if (estimator_) {
             // Odometry fusion: with encoders enabled the estimator
             // predicts under the ZOH wheel-odometry velocity; otherwise
@@ -271,19 +303,32 @@ private:
         ++step_count_;
         const double time = static_cast<double>(step_count_) * config_.simulation.dt;
         trajectory_.push_back({time, simulator_->state()});
+        std::optional<Observation> gps_observation;
         if (gps_schedule_ && gps_schedule_->due(time)) {
             const Observation obs = compute_observation();
             observations_.push_back({time, obs});
+            gps_observation = obs;
             if (estimator_) {
                 estimator_->update(obs);
             }
         }
+        std::optional<Observation> encoder_ticks;
         if (encoder_schedule_ && encoder_schedule_->due(time)) {
-            record_encoder_observation(time);
+            encoder_ticks = record_encoder_observation(time);
         }
         if (estimator_) {
             estimates_.push_back({time, estimator_->state()});
         }
+        StepFrame frame;
+        frame.time = time;
+        frame.true_state = simulator_->state();
+        if (estimator_) {
+            frame.estimate = estimator_->state();
+            frame.covariance = estimator_->covariance();
+        }
+        frame.gps_observation = gps_observation;
+        frame.encoder_ticks = encoder_ticks;
+        return frame;
     }
 
     // Compute an observation at the current (perturbed) simulator state

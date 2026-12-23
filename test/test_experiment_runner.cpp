@@ -452,3 +452,83 @@ TEST(ExperimentRunnerTest, ResetClearsAccumulation) {
     EXPECT_DOUBLE_EQ(r.trajectory[0].time, 0.0);
     EXPECT_EQ(r.estimates.size(), 1u);
 }
+
+// step() before reset() is a logic error (builder decision 8).
+TEST(ExperimentRunnerTest, StepThrowsBeforeReset) {
+    rsse::ExperimentConfig config;
+    rsse::ExperimentRunner runner(config);
+    EXPECT_THROW(runner.step(rsse::Control{1.0, 0.0}), std::logic_error);
+}
+
+// Bounded: dt = 0.01, duration = 0.5 -> n_steps = 50. reset() + 50 steps
+// all return frames (frame.time == k * dt); step 51 returns nullopt.
+TEST(ExperimentRunnerTest, BoundedStepReturnsNulloptAtEnd) {
+    rsse::ExperimentConfig config;
+    config.simulation.dt = 0.01;
+    config.simulation.duration = 0.5;
+    rsse::ExperimentRunner runner(config);
+    runner.reset(config);
+    for (long k = 1; k <= 50; ++k) {
+        const std::optional<rsse::StepFrame> frame = runner.step(rsse::Control{1.0, 0.0});
+        ASSERT_TRUE(frame.has_value());
+        EXPECT_DOUBLE_EQ(frame->time, k * 0.01);
+    }
+    EXPECT_FALSE(runner.step(rsse::Control{1.0, 0.0}).has_value());
+}
+
+// Unbounded: duration = nullopt -> 1000 steps all return frames; the
+// accumulation is t = 0 plus 1000 steps.
+TEST(ExperimentRunnerTest, UnboundedStepNeverEnds) {
+    rsse::ExperimentConfig config;
+    config.simulation.duration = std::nullopt;
+    rsse::ExperimentRunner runner(config);
+    runner.reset(config);
+    for (int i = 0; i < 1000; ++i) {
+        ASSERT_TRUE(runner.step(rsse::Control{1.0, 0.0}).has_value());
+    }
+    EXPECT_EQ(runner.result().trajectory.size(), 1001u);
+}
+
+// Time-varying control (decision 3): v = 1 for 10 steps, then v = -1 for
+// 10 steps -> x rises then falls (the second command reverses the motion).
+TEST(ExperimentRunnerTest, TimeVaryingControlAffectsTrajectory) {
+    rsse::ExperimentConfig config;
+    config.simulation.dt = 0.01;
+    config.simulation.duration = 0.5;
+    config.control = rsse::Control{1.0, 0.0};
+    rsse::ExperimentRunner runner(config);
+    runner.reset(config);
+    double peak_x = 0.0;
+    for (int i = 0; i < 10; ++i) { peak_x = runner.step(rsse::Control{1.0, 0.0})->true_state[0]; }
+    double end_x = 0.0;
+    for (int i = 0; i < 10; ++i) { end_x = runner.step(rsse::Control{-1.0, 0.0})->true_state[0]; }
+    EXPECT_GT(peak_x, 0.05);   // v = 1 over 0.1 s gives about +0.1
+    EXPECT_LT(end_x, peak_x);  // v = -1 takes effect: x descends
+}
+
+// Determinism (Review Focus "reset determinism"): with a fixed control,
+// reset(config) + n_steps steps yields a result() that matches run()'s
+// result() element by element exactly.
+TEST(ExperimentRunnerTest, StepSequenceMatchesRun) {
+    rsse::ExperimentConfig config;  // GPS on, noise off, estimator off (pure determinism check)
+    config.sensors.gps.noise.enabled = false;
+    config.process_noise.enabled = false;
+    const rsse::ExperimentResult expected = rsse::ExperimentRunner(config).run();
+
+    rsse::ExperimentRunner runner(config);
+    runner.reset(config);
+    const long n_steps = std::lround(*config.simulation.duration / config.simulation.dt);
+    for (long k = 0; k < n_steps; ++k) {
+        ASSERT_TRUE(runner.step(config.control).has_value());
+    }
+    const rsse::ExperimentResult actual = runner.result();
+    ASSERT_EQ(actual.trajectory.size(), expected.trajectory.size());
+    for (std::size_t i = 0; i < expected.trajectory.size(); ++i) {
+        EXPECT_DOUBLE_EQ(actual.trajectory[i].time, expected.trajectory[i].time);
+        EXPECT_TRUE(actual.trajectory[i].state.isApprox(expected.trajectory[i].state));
+    }
+    ASSERT_EQ(actual.observations.size(), expected.observations.size());
+    for (std::size_t i = 0; i < expected.observations.size(); ++i) {
+        EXPECT_TRUE(actual.observations[i].observation.isApprox(expected.observations[i].observation));
+    }
+}
