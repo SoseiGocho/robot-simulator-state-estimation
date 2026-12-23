@@ -391,3 +391,64 @@ TEST(ExperimentRunnerTest, RunThrowsWhenDurationUnset) {
     rsse::ExperimentRunner runner(config);
     EXPECT_THROW(runner.run(), std::invalid_argument);
 }
+
+// reset() returns the t = 0 frame: initial state plus the t = 0
+// observations (due(0.0) is always true).
+TEST(ExperimentRunnerTest, ResetReturnsInitialFrameAtT0) {
+    rsse::ExperimentConfig config;  // encoders on (default)
+    config.estimator.enabled = true;
+    config.simulation.dt = 0.01;
+    config.simulation.duration = 0.5;
+    config.sensors.gps.period = 0.1;
+    config.process_noise.enabled = false;
+    config.sensors.gps.noise.enabled = false;
+    config.initial_state = rsse::State{1.0, 2.0, 0.3};
+    const rsse::StepFrame frame = rsse::ExperimentRunner(config).reset(config);
+
+    EXPECT_DOUBLE_EQ(frame.time, 0.0);
+    EXPECT_TRUE(frame.true_state.isApprox(config.initial_state));
+    ASSERT_TRUE(frame.estimate.has_value());
+    ASSERT_TRUE(frame.covariance.has_value());
+    ASSERT_TRUE(frame.gps_observation.has_value());   // t = 0 is always due
+    ASSERT_TRUE(frame.encoder_ticks.has_value());
+}
+
+// Disabled blocks are nullopt: estimator off -> estimate/covariance,
+// GPS off -> gps_observation, encoders off -> encoder_ticks.
+TEST(ExperimentRunnerTest, ResetFrameOmitsDisabledBlocks) {
+    rsse::ExperimentConfig config;
+    config.estimator.enabled = false;
+    config.sensors.gps.enabled = false;
+    config.sensors.encoders.enabled = false;
+    const rsse::StepFrame frame = rsse::ExperimentRunner(config).reset(config);
+    EXPECT_FALSE(frame.estimate.has_value());
+    EXPECT_FALSE(frame.covariance.has_value());
+    EXPECT_FALSE(frame.gps_observation.has_value());
+    EXPECT_FALSE(frame.encoder_ticks.has_value());
+}
+
+// reset() with a different config starts a new scenario (the frame reflects
+// the new initial state; components are rebuilt and the RNG re-seeded).
+TEST(ExperimentRunnerTest, ResetWithDifferentConfigStartsNewScenario) {
+    rsse::ExperimentConfig a;
+    rsse::ExperimentConfig b;
+    b.initial_state = rsse::State{5.0, -1.0, 0.0};
+    rsse::ExperimentRunner runner(a);
+    runner.reset(a);
+    const rsse::StepFrame frame = runner.reset(b);
+    EXPECT_TRUE(frame.true_state.isApprox(b.initial_state));
+}
+
+// reset() clears the accumulation: after run(), reset() leaves result()
+// with only the t = 0 entries.
+TEST(ExperimentRunnerTest, ResetClearsAccumulation) {
+    rsse::ExperimentConfig config;
+    config.estimator.enabled = true;  // explicitly enabled (default is off)
+    rsse::ExperimentRunner runner(config);
+    runner.run();
+    runner.reset(config);
+    const rsse::ExperimentResult r = runner.result();
+    EXPECT_EQ(r.trajectory.size(), 1u);
+    EXPECT_DOUBLE_EQ(r.trajectory[0].time, 0.0);
+    EXPECT_EQ(r.estimates.size(), 1u);
+}

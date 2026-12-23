@@ -41,6 +41,22 @@ struct ExperimentResult {
     std::vector<std::string> warnings;
 };
 
+// One simulation frame for interactive (step-based) use: the time, the true
+// state, the estimate block, and any sensor observations recorded at this
+// frame's time. reset() returns the t = 0 frame; step() returns one frame
+// per advanced step (nullopt at the end of a bounded run).
+struct StepFrame {
+    double time = 0.0;
+    State true_state = State::Zero();
+    // Estimate block: populated only when the estimator is enabled (both
+    // nullopt when it is disabled).
+    std::optional<State> estimate;
+    std::optional<Eigen::Matrix3d> covariance;  // type of StateEstimator::covariance()
+    // Only the sensor values observed at this frame's time (nullopt if none).
+    std::optional<Observation> gps_observation;
+    std::optional<Observation> encoder_ticks;  // EncoderSample.observation (ticks)
+};
+
 // Runs one experiment: simulates the true trajectory, records GPS
 // observations whenever the schedule says due, records encoder tick
 // observations on the encoder schedule, and (when enabled) runs the state
@@ -61,13 +77,16 @@ struct ExperimentResult {
 //
 // The runner is re-runnable: run() re-initializes every component and
 // clears all accumulated state, so repeated calls start fresh experiments.
+// reset(config) does the same and returns the t = 0 StepFrame for
+// interactive use; result() exposes the accumulated data at any time.
 //
 // Not copyable or movable: the members include unique_ptrs, and the
 // NoisySimulator holds a non-owning pointer to rng_streams_, which must
 // outlive it.
 class ExperimentRunner {
 public:
-    // Stores `config`; every component is built by initialize() during run().
+    // Stores `config`; every component is built by initialize() during
+    // run() or reset().
     explicit ExperimentRunner(const ExperimentConfig& config) : config_(config) {}
 
     ExperimentRunner(const ExperimentRunner&) = delete;
@@ -89,6 +108,25 @@ public:
         for (long k = 0; k < n_steps; ++k) {
             advance(config_.control);
         }
+        return result();
+    }
+
+    // Rebuilds every component and all accumulated state from `config` and
+    // returns the t = 0 frame: the initial state plus any observations due
+    // at t = 0 (the schedules are always due at time 0). Determinism: the
+    // same config always yields the same experiment (the RNG is re-seeded
+    // from config.simulation.seed); a different config starts a new
+    // scenario. Throws whatever the component factories throw for invalid
+    // settings.
+    StepFrame reset(const ExperimentConfig& config) {
+        return initialize(config);
+    }
+
+    // Returns everything accumulated so far (trajectory, observations,
+    // encoder samples, estimates, warnings) as an ExperimentResult, e.g.
+    // for metrics after interactive stepping. Safe to call before any
+    // initialization: the vectors are simply empty.
+    ExperimentResult result() const {
         ExperimentResult result;
         result.trajectory = trajectory_;
         result.observations = observations_;
@@ -112,8 +150,9 @@ private:
     // passed to the estimator; when the estimator is enabled without
     // encoders, a warning is stored instead. Throws whatever the underlying
     // factories throw for invalid settings. Also resets all accumulated
-    // state, so the runner can be re-run from scratch.
-    void initialize(const ExperimentConfig& config) {
+    // state, so the runner can be re-run from scratch. Returns the t = 0
+    // StepFrame (initial state plus any observations due at t = 0).
+    StepFrame initialize(const ExperimentConfig& config) {
         config_ = config;
         trajectory_.clear();
         observations_.clear();
@@ -189,19 +228,33 @@ private:
         }
 
         trajectory_.push_back({0.0, simulator_->state()});
+        std::optional<Observation> gps_observation;
         if (gps_schedule_ && gps_schedule_->due(0.0)) {
             const Observation obs = compute_observation();
             observations_.push_back({0.0, obs});
+            gps_observation = obs;
             if (estimator_) {
                 estimator_->update(obs);
             }
         }
+        std::optional<Observation> encoder_ticks;
         if (encoder_schedule_ && encoder_schedule_->due(0.0)) {
-            record_encoder_observation(0.0);
+            encoder_ticks = record_encoder_observation(0.0);
         }
         if (estimator_) {
             estimates_.push_back({0.0, estimator_->state()});
         }
+
+        StepFrame frame;
+        frame.time = 0.0;
+        frame.true_state = simulator_->state();
+        if (estimator_) {
+            frame.estimate = estimator_->state();
+            frame.covariance = estimator_->covariance();
+        }
+        frame.gps_observation = gps_observation;
+        frame.encoder_ticks = encoder_ticks;
+        return frame;
     }
 
     // Advances the simulation by one dt under `control` and appends the
@@ -248,8 +301,9 @@ private:
     // Record an encoder sample and (when odometry fusion is active)
     // refresh the ZOH prediction control from the ticks accumulated
     // since the previous sample. Encoder ticks never reach the
-    // estimator update — GPS remains the only update source.
-    void record_encoder_observation(double time) {
+    // estimator update — GPS remains the only update source. Returns
+    // the recorded tick increments.
+    Observation record_encoder_observation(double time) {
         const Observation ticks = encoder_->observe(simulator_->state());
         encoder_observations_.push_back({time, ticks});
         // The first sample (t = 0) has no previous time: leave
@@ -260,6 +314,7 @@ private:
                 odometry_->to_velocity(ticks, time - *last_encoder_time_);
         }
         last_encoder_time_ = time;
+        return ticks;
     }
 
     ExperimentConfig config_;
@@ -288,7 +343,7 @@ private:
     std::unique_ptr<StateEstimator> estimator_;  // null when the estimator is disabled
     std::vector<std::string> warnings_;
     // Accumulated by initialize() (t = 0) and advance() (each step); run()
-    // assembles these into the ExperimentResult it returns.
+    // and result() assemble these into the ExperimentResult they return.
     std::vector<TrajectoryPoint> trajectory_;
     std::vector<ObservationSample> observations_;
     std::vector<EncoderSample> encoder_observations_;
