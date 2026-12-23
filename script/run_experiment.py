@@ -3,10 +3,11 @@
 
 Each invocation creates a directory named with the current timestamp under
 ``runs/`` (configurable via ``--runs-dir``). The simulator's trajectory CSV,
-GPS observation CSV, and (when the estimator is enabled) estimate CSV and
-metrics CSV are written into that directory, together with a log of the
-command and its output. The effective configuration (base config file merged
-with CLI overrides) is always saved as ``config.json`` for reproducibility.
+GPS observation CSV, encoder observation CSV, and (when the estimator is
+enabled) estimate CSV and metrics CSV are written into that directory,
+together with a log of the command and its output. The effective
+configuration (base config file merged with CLI overrides) is always saved
+as ``config.json`` for reproducibility.
 """
 from __future__ import annotations
 
@@ -43,6 +44,11 @@ DEFAULT_CONFIG: dict = {
         "sigma_y": 0.1,
         "sigma_theta": 0.1,
     },
+    "robot": {
+        "wheel_radius": 0.05,
+        "track_width": 0.30,
+        "counts_per_revolution": 500,
+    },
     "sensors": {
         "gps": {
             "enabled": True,
@@ -58,6 +64,14 @@ DEFAULT_CONFIG: dict = {
             "output": {
                 "format": "csv",
                 "path": "gps.csv",
+            },
+        },
+        "encoders": {
+            "enabled": True,
+            "period": 0.02,
+            "output": {
+                "format": "csv",
+                "path": "encoders.csv",
             },
         },
     },
@@ -204,6 +218,23 @@ def build_effective_config(args: argparse.Namespace) -> dict:
     if args.gps_out is not None:
         gps_out["format"] = args.gps_out
 
+    robot = config.setdefault("robot", {})
+    if args.robot_wheel_radius is not None:
+        robot["wheel_radius"] = args.robot_wheel_radius
+    if args.robot_track_width is not None:
+        robot["track_width"] = args.robot_track_width
+    if args.robot_counts_per_revolution is not None:
+        robot["counts_per_revolution"] = args.robot_counts_per_revolution
+
+    encoders = config.setdefault("sensors", {}).setdefault("encoders", {})
+    if args.encoders is not None:
+        encoders["enabled"] = args.encoders == "on"
+    if args.encoders_period is not None:
+        encoders["period"] = args.encoders_period
+    enc_out = encoders.setdefault("output", {})
+    if args.encoders_out is not None:
+        enc_out["format"] = args.encoders_out
+
     est = config.setdefault("estimator", {})
     if args.estimator is not None:
         est["enabled"] = args.estimator == "on"
@@ -293,6 +324,19 @@ def build_command(binary: Path, args: argparse.Namespace, run_dir: Path) -> list
         cmd.extend(["--gps-noise-spike-sigma", str(args.gps_noise_spike_sigma)])
     if args.gps_out is not None:
         cmd.extend(["--gps-out", args.gps_out])
+    if args.robot_wheel_radius is not None:
+        cmd.extend(["--robot-wheel-radius", str(args.robot_wheel_radius)])
+    if args.robot_track_width is not None:
+        cmd.extend(["--robot-track-width", str(args.robot_track_width)])
+    if args.robot_counts_per_revolution is not None:
+        cmd.extend(["--robot-counts-per-revolution",
+                    str(args.robot_counts_per_revolution)])
+    if args.encoders:
+        cmd.extend(["--encoders", args.encoders])
+    if args.encoders_period is not None:
+        cmd.extend(["--encoders-period", str(args.encoders_period)])
+    if args.encoders_out is not None:
+        cmd.extend(["--encoders-out", args.encoders_out])
     if args.estimator is not None:
         cmd.extend(["--estimator", args.estimator])
     if args.estimator_type is not None:
@@ -322,7 +366,9 @@ def build_command(binary: Path, args: argparse.Namespace, run_dir: Path) -> list
     # Force CSV output into the run directory (overrides config file values).
     cmd.extend(["--output", str(run_dir / "output.csv")])
     cmd.extend(["--gps-output", str(run_dir / "gps.csv")])
-    # The estimator output path is not a runner flag; force it like the two
+    # Encoder output path is not a runner flag; force it like the ones above.
+    cmd.extend(["--encoders-output", str(run_dir / "encoders.csv")])
+    # The estimator output path is not a runner flag; force it like the ones
     # above (harmless when the estimator is disabled).
     cmd.extend(["--estimator-output", str(run_dir / "estimate.csv")])
     # Same for the metrics output path (harmless when the estimator is
@@ -368,6 +414,18 @@ def main(argv=None) -> int:
                         help="Spike probability")
     parser.add_argument("--gps-noise-spike-sigma", type=float, help="Spike std [m]")
     parser.add_argument("--gps-out", choices=["csv", "none"], help="Write GPS CSV output")
+    parser.add_argument("--robot-wheel-radius", type=float,
+                        help="Wheel radius [m]")
+    parser.add_argument("--robot-track-width", type=float,
+                        help="Track width (distance between wheels) [m]")
+    parser.add_argument("--robot-counts-per-revolution", type=float,
+                        help="Encoder resolution [counts/rev]")
+    parser.add_argument("--encoders", choices=["on", "off"],
+                        help="Simulate wheel encoder sensor")
+    parser.add_argument("--encoders-period", type=float,
+                        help="Encoder sampling period [s]")
+    parser.add_argument("--encoders-out", choices=["csv", "none"],
+                        help="Write encoder CSV output")
     parser.add_argument("--estimator", choices=["on", "off"],
                         help="Run the state estimator")
     parser.add_argument("--estimator-type", choices=["ekf", "kf"],
