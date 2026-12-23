@@ -281,7 +281,13 @@ git commit -m "[update] Document robot and encoder flags in script README."
 **Interfaces:**
 - Consumes / Produces: なし（git 管理外のローカルファイルのみ）。
 
-根拠: 4 つのワークスペースはすべて main にマージ済み機能（スパイクノイズ、kinematics/integrator 移行、metrics、encoder-odometry = PR #17/#18）の SDD 実行記録であり、工程は完了している。各 progress.md に残る deferred Minor は装飾レベル（末尾改行・コメント wording・テスト境界値）で、コードへの影響はない。`.superpowers/sdd/.gitignore`（内容 `*`）は今後の SDD 実行用に残す。
+根拠: 4 つのワークスペースはすべて main にマージ済み機能（スパイクノイズ、kinematics/integrator 移行、metrics、encoder-odometry = PR #17/#18）の SDD 実行記録であり、工程は完了している。各 progress.md に残る deferred Minor は装飾レベル（末尾改行・コメント wording・テスト境界値）で、コードへの影響はない。
+
+2026-12-23 のユーザー決定（本計画の前提）:
+- `2026-12-22-encoder-odometry` の最終レビューは oracle の代わりに explorer agent で実施されており、レビュー済みとして扱う。
+- Item 5 の新規則（Critical/Important/Minor の全ておよびフォローアップ項目がない場合に限り削除許可）は遡及適用しない。したがって削除対象は 4 件すべて。
+
+`.superpowers/sdd/.gitignore`（内容 `*`）は今後の SDD 実行用に残す。
 
 - [ ] **Step 1: ワークスペースディレクトリを削除する**
 
