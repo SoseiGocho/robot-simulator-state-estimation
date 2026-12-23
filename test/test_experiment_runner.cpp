@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <optional>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -361,7 +362,7 @@ TEST(ExperimentRunnerTest, PureOdometryDeadReckoningWhenGpsDisabled) {
 
     EXPECT_TRUE(result.observations.empty());
     const std::size_t n_steps = std::lround(
-        config.simulation.duration / config.simulation.dt);
+        *config.simulation.duration / config.simulation.dt);
     EXPECT_EQ(result.estimates.size(), n_steps + 1);
     // Final estimate is close to truth but not exact (initial transient remains).
     const double err = (result.estimates.back().estimate.head<2>()
@@ -381,4 +382,12 @@ TEST(ExperimentRunnerTest, WarnsWhenEstimatorEnabledWithoutEncoders) {
     ASSERT_EQ(result.warnings.size(), 1u);
     EXPECT_NE(result.warnings[0].find("encoders"), std::string::npos);
     EXPECT_FALSE(result.estimates.empty());
+}
+
+// run() は bounded を要求する: duration 未設定なら投げる。
+TEST(ExperimentRunnerTest, RunThrowsWhenDurationUnset) {
+    rsse::ExperimentConfig config;
+    config.simulation.duration = std::nullopt;
+    rsse::ExperimentRunner runner(config);
+    EXPECT_THROW(runner.run(), std::invalid_argument);
 }

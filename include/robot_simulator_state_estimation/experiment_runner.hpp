@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -142,9 +143,13 @@ public:
     // is owned by this runner and seeded from config.simulation.seed, so two
     // runners built from the same config produce identical results.
     ExperimentResult run() {
+        if (!config_.simulation.duration.has_value()) {
+            throw std::invalid_argument(
+                "run() requires a bounded simulation: set simulation.duration");
+        }
         ExperimentResult result;
-        const long n_steps =
-            static_cast<long>(std::lround(config_.simulation.duration / config_.simulation.dt));
+        const long n_steps = static_cast<long>(
+            std::lround(*config_.simulation.duration / config_.simulation.dt));
         result.trajectory.reserve(static_cast<std::size_t>(n_steps) + 1);
         if (estimator_) {
             result.estimates.reserve(static_cast<std::size_t>(n_steps) + 1);
