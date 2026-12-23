@@ -20,6 +20,7 @@ uv run run_experiment.py --duration 20 --seed 7
 | --- | --- |
 | `output.csv` | 軌跡（シミュレーターの標準出力） |
 | `gps.csv` | GPS 観測値 |
+| `encoders.csv` | エンコーダ観測値（エンコーダが有効かつ `--encoders-out csv` の時に書き込まれる。`time,delta_counts_left,delta_counts_right`） |
 | `estimate.csv` | 推定値（推定器が有効かつ `--estimator-out csv` の時に書き込まれる。`time,est_x,est_y,est_theta`） |
 | `metrics.csv` | 推定誤差指標（推定器が有効かつ `--metrics-out csv` の時に書き込まれる。`time,distance,theta_error`） |
 | `config.json` | 有効な設定（既定値 ← ベース設定 ← CLI 上書きのマージ結果。常に保存） |
@@ -53,6 +54,12 @@ uv run run_experiment.py --duration 20 --seed 7
 | `--gps-noise-spike-probability` | スパイクノイズの発生確率（軸ごと） |
 | `--gps-noise-spike-sigma` | スパイクノイズの標準偏差 [m] |
 | `--gps-out` | GPS 観測の出力形式 (`csv` / `none`) |
+| `--robot-wheel-radius` | 車輪半径 [m] |
+| `--robot-track-width` | トレッド幅（車輪間距離）[m] |
+| `--robot-counts-per-revolution` | エンコーダ分解能 [counts/rev] |
+| `--encoders` | ホイールエンコーダセンサ (`on` / `off`) |
+| `--encoders-period` | エンコーダ観測間隔 [s] |
+| `--encoders-out` | エンコーダ観測の出力形式 (`csv` / `none`) |
 | `--estimator` | 状態推定器の実行 (`on` / `off`) |
 | `--estimator-type` | 推定器の種類 (`ekf` / `kf`) |
 | `--estimator-integrator` | 推定器の積分手法 (`euler` / `rk4` / `exact`、既定: `rk4`。`--estimator-type kf` 時は `exact` 不可) |
@@ -68,7 +75,7 @@ uv run run_experiment.py --duration 20 --seed 7
 | `--metrics-out` | 推定誤差指標の出力形式 (`csv` / `none`) |
 | `--runs-dir` | 実行結果の保存先ディレクトリ（既定: `runs`） |
 
-出力パス（`--output` / `--gps-output` / `--estimator-output` / `--metrics-output`）はランナーが実行ディレクトリへ強制します。
+出力パス（`--output` / `--gps-output` / `--encoders-output` / `--estimator-output` / `--metrics-output`）はランナーが実行ディレクトリへ強制します。
 
 ## 軌跡のプロット
 

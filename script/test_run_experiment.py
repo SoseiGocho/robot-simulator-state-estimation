@@ -19,6 +19,9 @@ def make_args(**overrides):
                 gps_noise_sigma=None, gps_noise_range=None,
                 gps_noise_spike_probability=None, gps_noise_spike_sigma=None,
                 gps_out=None,
+                robot_wheel_radius=None, robot_track_width=None,
+                robot_counts_per_revolution=None,
+                encoders=None, encoders_period=None, encoders_out=None,
                 estimator=None, estimator_type=None, estimator_integrator=None,
                 estimator_q_x=None, estimator_q_y=None, estimator_q_theta=None,
                 estimator_r_x=None, estimator_r_y=None,
@@ -56,6 +59,17 @@ def test_default_config_matches_cpp_defaults():
     # covariance", so writing them into the saved config would change behavior.
     assert "r_x" not in est
     assert "r_y" not in est
+
+    robot = cfg["robot"]
+    assert robot["wheel_radius"] == 0.05
+    assert robot["track_width"] == 0.30
+    assert robot["counts_per_revolution"] == 500
+
+    enc = cfg["sensors"]["encoders"]
+    assert enc["enabled"] is True
+    assert enc["period"] == 0.02
+    assert enc["output"]["format"] == "csv"
+    assert enc["output"]["path"] == "encoders.csv"
 
     metrics = cfg["metrics"]
     assert metrics["format"] == "csv"
@@ -195,6 +209,12 @@ _NEW_FLAG_PAIRS = [
     ("--metrics-out", "none"),
     ("--simulator-integrator", "euler"),
     ("--estimator-integrator", "euler"),
+    ("--robot-wheel-radius", "0.04"),
+    ("--robot-track-width", "0.35"),
+    ("--robot-counts-per-revolution", "600.0"),
+    ("--encoders", "off"),
+    ("--encoders-period", "0.05"),
+    ("--encoders-out", "none"),
 ]
 
 _NEW_FLAG_OVERRIDES = dict(
@@ -220,6 +240,12 @@ _NEW_FLAG_OVERRIDES = dict(
     metrics_out="none",
     simulator_integrator="euler",
     estimator_integrator="euler",
+    robot_wheel_radius=0.04,
+    robot_track_width=0.35,
+    robot_counts_per_revolution=600.0,
+    encoders="off",
+    encoders_period=0.05,
+    encoders_out="none",
 )
 
 
@@ -254,6 +280,15 @@ def test_build_command_forces_metrics_output_into_run_dir():
     assert _has_pair(cmd, "--metrics-output", "/tmp/run/metrics.csv")
 
 
+def test_build_command_forces_encoders_output_into_run_dir():
+    # --encoders-output is not a runner flag; the command always forces it
+    # into the run directory, like --output, --gps-output, --estimator-output
+    # and --metrics-output.
+    cmd = run_experiment.build_command(Path("/bin/true"), make_args(),
+                                       Path("/tmp/run"))
+    assert _has_pair(cmd, "--encoders-output", "/tmp/run/encoders.csv")
+
+
 def test_build_effective_config_maps_new_overrides():
     # spike parameters survive pruning only with "spike" in types.
     args = make_args(gps_noise_type="spike", **_NEW_FLAG_OVERRIDES)
@@ -286,6 +321,16 @@ def test_build_effective_config_maps_new_overrides():
     assert est["p0_y"] == 2.5
     assert est["p0_theta"] == 0.75
     assert est["output"]["format"] == "none"
+
+    robot = cfg["robot"]
+    assert robot["wheel_radius"] == 0.04
+    assert robot["track_width"] == 0.35
+    assert robot["counts_per_revolution"] == 600.0
+
+    enc = cfg["sensors"]["encoders"]
+    assert enc["enabled"] is False
+    assert enc["period"] == 0.05
+    assert enc["output"]["format"] == "none"
 
     assert cfg["metrics"]["format"] == "none"
 

@@ -10,9 +10,12 @@
 GPS 位置センサをシミュレートし、観測値を専用の CSV（`time,obs_x,obs_y`）に記録できます。
 観測間隔・ノイズの種類（ガウス / 一様 / スパイク、組み合わせ可）・ノイズパラメータ・出力の有無は CLI と設定ファイルで制御します。
 
-プロセスノイズを有効にすると真の軌跡に摂動を与えられます。状態推定器（EKF / KF）はシミュレーションと並行して動作し、GPS 観測からロボットの状態を推定します。
+ホイールエンコーダセンサをシミュレートし、観測値（量子化されたホイールティック増分）を専用の CSV（`time,delta_counts_left,delta_counts_right`）に記録できます。状態推定器とエンコーダの両方が有効なときは、ホイールオドメトリが推定器の予測に融合されます。
 
-現状は C++ コア（シミュレーター、CLI、状態推定器、プロセスノイズ）と軌跡の可視化用 Python ツールが実装済みです。
+プロセスノイズを有効にすると真の軌跡に摂動を与えられます。状態推定器（EKF / KF）はシミュレーションと並行して動作し、GPS 観測からロボットの状態を推定します。
+推定器が有効なときは推定誤差指標（位置誤差 `distance`・方位誤差 `theta_error`）も計算され、CSV に出力できます。
+
+現状は C++ コア（シミュレーター、CLI、状態推定器、プロセスノイズ、推定誤差指標、ホイールエンコーダセンサとオドメトリ融合）と軌跡の可視化用 Python ツールが実装済みです。
 以降の目標は、Python インターフェース、リアルタイム描画 WebUI、DNN による非線形モデル近似、SQLite による実験データの蓄積と統計分析です（いずれも未実装）。
 
 ## ビルドとテスト
@@ -69,6 +72,13 @@ Release は `debug` を `release` に読み替えてください。
 | `--gps-noise-spike-sigma` | スパイクノイズの標準偏差 [m] | `1.0` |
 | `--gps-out` | GPS 観測の出力形式 (`csv` / `none`) | `csv` |
 | `--gps-output` | GPS 観測 CSV のパス | `gps.csv` |
+| `--robot-wheel-radius` | 車輪半径 [m] | `0.05` |
+| `--robot-track-width` | トレッド幅（車輪間距離）[m] | `0.30` |
+| `--robot-counts-per-revolution` | エンコーダ分解能 [counts/rev] | `500` |
+| `--encoders` | ホイールエンコーダセンサ (`on` / `off`) | `on` |
+| `--encoders-period` | エンコーダ観測間隔 [s] | `0.02` |
+| `--encoders-out` | エンコーダ観測の出力形式 (`csv` / `none`) | `csv` |
+| `--encoders-output` | エンコーダ観測 CSV のパス | `encoders.csv` |
 | `--estimator` | 状態推定器の実行 (`on` / `off`) | `off` |
 | `--estimator-type` | 推定器の種類 (`ekf` / `kf`) | `ekf` |
 | `--estimator-q-x` | 推定器プロセスノイズの x 成分スペクトル密度 [m/sqrt(s)] | `0.1` |
@@ -81,6 +91,8 @@ Release は `debug` を `release` に読み替えてください。
 | `--estimator-p0-theta` | 初期推定誤差の標準偏差 theta [rad] | `0.5` |
 | `--estimator-out` | 推定値の出力形式 (`csv` / `none`) | `csv` |
 | `--estimator-output` | 推定値 CSV のパス | `estimate.csv` |
+| `--metrics-out` | 推定誤差指標の出力形式 (`csv` / `none`) | `csv` |
+| `--metrics-output` | 指標 CSV のパス | `metrics.csv` |
 | `--simulator-integrator` | 真の軌跡の積分手法 (`euler` / `rk4` / `exact`) | `exact` |
 | `--estimator-integrator` | 推定器の積分手法 (`euler` / `rk4` / `exact`) | `rk4` |
 
@@ -111,11 +123,20 @@ Release は `debug` を `release` に読み替えてください。
     "format": "csv",
     "path": "output.csv"
   },
+  "metrics": {
+    "format": "csv",
+    "path": "metrics.csv"
+  },
   "process_noise": {
     "enabled": false,
     "sigma_x": 0.1,
     "sigma_y": 0.1,
     "sigma_theta": 0.1
+  },
+  "robot": {
+    "wheel_radius": 0.05,
+    "track_width": 0.30,
+    "counts_per_revolution": 500
   },
   "sensors": {
     "gps": {
@@ -132,6 +153,14 @@ Release は `debug` を `release` に読み替えてください。
       "output": {
         "format": "csv",
         "path": "gps.csv"
+      }
+    },
+    "encoders": {
+      "enabled": true,
+      "period": 0.02,
+      "output": {
+        "format": "csv",
+        "path": "encoders.csv"
       }
     }
   },
@@ -160,6 +189,8 @@ Release は `debug` を `release` に読み替えてください。
 `types` は `gaussian`・`uniform`・`spike` のみ・重複なし・空不可で、`sigma` は `gaussian`、`range` は `uniform`、`spike_probability` と `spike_sigma` は `spike` が含まれるときのみ指定できます。
 `simulator.integrator` と `estimator.integrator` は `euler`・`rk4`・`exact` のみ指定できます。`estimator.type` が `kf` のとき `estimator.integrator` は `exact` にできません（exact 積分は theta = 0 における線形化を持たないため）。
 `estimator.r_x` / `r_y` は省略可能です。未設定のとき、観測ノイズ共分散 R は GPS ノイズモデルから導かれます（GPS ノイズ無効時はゼロ行列）。片方のみ設定した場合も同様に R は GPS ノイズ共分散へフォールバックします（警告が出ます）。
+`robot` の各パラメータと `sensors.encoders.period` は正の値でなければなりません。
+状態推定器とエンコーダの両方が有効なとき、予測共分散 Q はエンコーダ量子化由来の制御ノイズ項（G・Σ_u・Gᵀ）が追加されます。Σ_u はロボットパラメータ・エンコーダ観測間隔・`dt` から導かれ、設定ファイルでは指定できません。
 
 ## プロットの利用
 
@@ -174,7 +205,7 @@ CSV で出力した軌跡を Python で可視化できます。詳細は [`scrip
 | `include/` | パブリックヘッダ（ライブラリと実行ファイルの双方が依存） |
 | `library/` | `robot_simulator_state_estimation_lib`（コア実装） |
 | `source/` | CLI 実行ファイル `robot_simulator_state_estimation`（`main.cpp`） |
-| `test/` | テスト（Google Test）：`test_eigen_smoke`、`test_csv_writer`、`test_config`、`test_simulator`、`test_gps_sensor`、`test_noise_model`、`test_observation_schedule`、`test_process_noise`、`test_noisy_simulator`、`test_kalman_filter`、`test_state_estimator_factory`、`test_experiment_runner`、`test_kinematics`、`test_integrator` |
+| `test/` | テスト（Google Test） |
 | `script/` | 補助スクリプト（軌跡プロット、実験タスクランナー） |
 | `third_party/` | Eigen3、nlohmann/json、GoogleTest（git submodule） |
 
