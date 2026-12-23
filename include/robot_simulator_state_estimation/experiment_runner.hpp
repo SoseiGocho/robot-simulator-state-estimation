@@ -123,7 +123,8 @@ public:
     // same config always yields the same experiment (the RNG is re-seeded
     // from config.simulation.seed); a different config starts a new
     // scenario. Throws whatever the component factories throw for invalid
-    // settings.
+    // settings. Precondition: config.simulation.dt must be > 0 (as
+    // validate_experiment_config enforces); otherwise behavior is undefined.
     StepFrame reset(const ExperimentConfig& config) {
         return initialize(config);
     }
@@ -155,7 +156,9 @@ public:
     // Returns everything accumulated so far (trajectory, observations,
     // encoder samples, estimates, warnings) as an ExperimentResult, e.g.
     // for metrics after interactive stepping. Safe to call before any
-    // initialization: the vectors are simply empty.
+    // initialization: the vectors are simply empty. Note: this copies all
+    // accumulated vectors (O(n)); it is intended for terminal/metrics
+    // retrieval, not per-frame polling.
     ExperimentResult result() const {
         ExperimentResult result;
         result.trajectory = trajectory_;
