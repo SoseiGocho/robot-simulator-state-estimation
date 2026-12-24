@@ -131,8 +131,12 @@ bool parse_simulator(const json& sim, ExperimentConfig& config, std::string& err
     if (!read_optional_number(sim, "dt", config.simulation.dt, error)) {
         return false;
     }
-    if (!read_optional_number(sim, "duration", config.simulation.duration, error)) {
+    double duration_value = 0.0;
+    if (!read_optional_number(sim, "duration", duration_value, error)) {
         return false;
+    }
+    if (sim.contains("duration")) {
+        config.simulation.duration = duration_value;
     }
     if (!read_optional_uint(sim, "seed", config.simulation.seed,
                             std::numeric_limits<std::uint32_t>::max(), error)) {
@@ -561,10 +565,10 @@ bool load_experiment_config(const std::string& path,
 bool validate_experiment_config(const ExperimentConfig& config, std::string& error) {
     const double values[] = {
         config.control[0], config.control[1],
-        config.simulation.dt, config.simulation.duration,
+        config.simulation.dt,
         config.initial_state[0], config.initial_state[1], config.initial_state[2]};
     const char* names[] = {
-        "simulator.v", "simulator.w", "simulator.dt", "simulator.duration",
+        "simulator.v", "simulator.w", "simulator.dt",
         "simulator.initial_state.x", "simulator.initial_state.y",
         "simulator.initial_state.theta"};
     for (std::size_t i = 0; i < std::size(values); ++i) {
@@ -578,9 +582,16 @@ bool validate_experiment_config(const ExperimentConfig& config, std::string& err
         error = "simulator.dt must be positive";
         return false;
     }
-    if (!(config.simulation.duration > 0.0)) {
-        error = "simulator.duration must be positive";
-        return false;
+    // duration is optional: nullopt means unbounded and is valid.
+    if (config.simulation.duration.has_value()) {
+        if (!std::isfinite(*config.simulation.duration)) {
+            error = "simulator.duration must be a finite number";
+            return false;
+        }
+        if (!(*config.simulation.duration > 0.0)) {
+            error = "simulator.duration must be positive";
+            return false;
+        }
     }
     if (config.simulation.integrator != "euler" && config.simulation.integrator != "rk4" &&
         config.simulation.integrator != "exact") {

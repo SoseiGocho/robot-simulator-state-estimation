@@ -98,7 +98,8 @@ struct ExperimentConfig {
 //     "v": 1.0,               // linear velocity [m/s]
 //     "w": 0.2,               // angular velocity [rad/s]
 //     "dt": 0.01,             // time step [s]
-//     "duration": 10.0,       // simulation time [s]
+//     "duration": 10.0,       // simulation time [s] (optional; default 10.0
+//                             // when absent; must be finite and positive)
 //     "seed": 42,             // random seed (integer in [0, 4294967295])
 //     "integrator": "exact",  // true-trajectory integrator: "euler", "rk4" or "exact"
 //     "initial_state": {"x": 0.0, "y": 0.0, "theta": 0.0}
@@ -177,6 +178,13 @@ struct ExperimentConfig {
 //   }
 // }
 //
+// Duration semantics: `duration` is optional. When absent from the JSON the
+// default 10.0 applies; an unbounded run (std::nullopt) cannot be expressed
+// through JSON or CLI flags and is only set programmatically, for interactive
+// use (ExperimentRunner::step()). validate_experiment_config() accepts
+// nullopt as unbounded; ExperimentRunner::run() requires a bounded duration
+// and throws std::invalid_argument otherwise.
+//
 // Unknown keys are rejected at every level so that typos fail loudly.
 // On failure, returns false and writes a descriptive message to `error`;
 // `config` is left untouched.
@@ -192,9 +200,10 @@ bool load_experiment_config(const std::string& path,
                             std::string& error);
 
 // Semantic checks applied to a configuration after command-line overrides
-// have been merged into it: every value must be finite, and `dt` and
-// `duration` must be positive. On failure, returns false and writes a
-// descriptive message to `error`.
+// have been merged into it: every value must be finite, `dt` must be
+// positive, and `duration` — when present — must be finite and positive
+// (nullopt means unbounded and passes validation). On failure, returns false
+// and writes a descriptive message to `error`.
 bool validate_experiment_config(const ExperimentConfig& config,
                                 std::string& error);
 

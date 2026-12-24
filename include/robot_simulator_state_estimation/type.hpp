@@ -3,6 +3,7 @@
 
 #include <Eigen/Dense>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -17,7 +18,8 @@ using Observation = Eigen::Vector2d;
 
 struct SimulationConfig {
     double dt = 0.01;
-    double duration = 10.0;
+    // nullopt = unbounded (program-set only; JSON absence keeps the 10.0 default).
+    std::optional<double> duration = 10.0;
     std::uint32_t seed = 42;
     // Integrator selection for the true trajectory: "euler", "rk4" or
     // "exact". Consumed by the experiment runner, which builds the

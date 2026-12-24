@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <optional>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -361,7 +362,7 @@ TEST(ExperimentRunnerTest, PureOdometryDeadReckoningWhenGpsDisabled) {
 
     EXPECT_TRUE(result.observations.empty());
     const std::size_t n_steps = std::lround(
-        config.simulation.duration / config.simulation.dt);
+        *config.simulation.duration / config.simulation.dt);
     EXPECT_EQ(result.estimates.size(), n_steps + 1);
     // Final estimate is close to truth but not exact (initial transient remains).
     const double err = (result.estimates.back().estimate.head<2>()
@@ -381,4 +382,241 @@ TEST(ExperimentRunnerTest, WarnsWhenEstimatorEnabledWithoutEncoders) {
     ASSERT_EQ(result.warnings.size(), 1u);
     EXPECT_NE(result.warnings[0].find("encoders"), std::string::npos);
     EXPECT_FALSE(result.estimates.empty());
+}
+
+// run() は bounded を要求する: duration 未設定なら投げる。
+TEST(ExperimentRunnerTest, RunThrowsWhenDurationUnset) {
+    rsse::ExperimentConfig config;
+    config.simulation.duration = std::nullopt;
+    rsse::ExperimentRunner runner(config);
+    EXPECT_THROW(runner.run(), std::invalid_argument);
+}
+
+// reset() returns the t = 0 frame: initial state plus the t = 0
+// observations (due(0.0) is always true).
+TEST(ExperimentRunnerTest, ResetReturnsInitialFrameAtT0) {
+    rsse::ExperimentConfig config;  // encoders on (default)
+    config.estimator.enabled = true;
+    config.simulation.dt = 0.01;
+    config.simulation.duration = 0.5;
+    config.sensors.gps.period = 0.1;
+    config.process_noise.enabled = false;
+    config.sensors.gps.noise.enabled = false;
+    config.initial_state = rsse::State{1.0, 2.0, 0.3};
+    const rsse::StepFrame frame = rsse::ExperimentRunner(config).reset(config);
+
+    EXPECT_DOUBLE_EQ(frame.time, 0.0);
+    EXPECT_TRUE(frame.true_state.isApprox(config.initial_state));
+    ASSERT_TRUE(frame.estimate.has_value());
+    ASSERT_TRUE(frame.covariance.has_value());
+    ASSERT_TRUE(frame.gps_observation.has_value());   // t = 0 is always due
+    ASSERT_TRUE(frame.encoder_ticks.has_value());
+}
+
+// Disabled blocks are nullopt: estimator off -> estimate/covariance,
+// GPS off -> gps_observation, encoders off -> encoder_ticks.
+TEST(ExperimentRunnerTest, ResetFrameOmitsDisabledBlocks) {
+    rsse::ExperimentConfig config;
+    config.estimator.enabled = false;
+    config.sensors.gps.enabled = false;
+    config.sensors.encoders.enabled = false;
+    const rsse::StepFrame frame = rsse::ExperimentRunner(config).reset(config);
+    EXPECT_FALSE(frame.estimate.has_value());
+    EXPECT_FALSE(frame.covariance.has_value());
+    EXPECT_FALSE(frame.gps_observation.has_value());
+    EXPECT_FALSE(frame.encoder_ticks.has_value());
+}
+
+// reset() with a different config starts a new scenario (the frame reflects
+// the new initial state; components are rebuilt and the RNG re-seeded).
+TEST(ExperimentRunnerTest, ResetWithDifferentConfigStartsNewScenario) {
+    rsse::ExperimentConfig a;
+    rsse::ExperimentConfig b;
+    b.initial_state = rsse::State{5.0, -1.0, 0.0};
+    rsse::ExperimentRunner runner(a);
+    runner.reset(a);
+    const rsse::StepFrame frame = runner.reset(b);
+    EXPECT_TRUE(frame.true_state.isApprox(b.initial_state));
+}
+
+// reset() clears the accumulation: after run(), reset() leaves result()
+// with only the t = 0 entries.
+TEST(ExperimentRunnerTest, ResetClearsAccumulation) {
+    rsse::ExperimentConfig config;
+    config.estimator.enabled = true;  // explicitly enabled (default is off)
+    rsse::ExperimentRunner runner(config);
+    runner.run();
+    runner.reset(config);
+    const rsse::ExperimentResult r = runner.result();
+    EXPECT_EQ(r.trajectory.size(), 1u);
+    EXPECT_DOUBLE_EQ(r.trajectory[0].time, 0.0);
+    EXPECT_EQ(r.estimates.size(), 1u);
+}
+
+// step() before reset() is a logic error (builder decision 8).
+TEST(ExperimentRunnerTest, StepThrowsBeforeReset) {
+    rsse::ExperimentConfig config;
+    rsse::ExperimentRunner runner(config);
+    EXPECT_THROW(runner.step(rsse::Control{1.0, 0.0}), std::logic_error);
+}
+
+// Bounded: dt = 0.01, duration = 0.5 -> n_steps = 50. reset() + 50 steps
+// all return frames (frame.time == k * dt); step 51 returns nullopt.
+TEST(ExperimentRunnerTest, BoundedStepReturnsNulloptAtEnd) {
+    rsse::ExperimentConfig config;
+    config.simulation.dt = 0.01;
+    config.simulation.duration = 0.5;
+    rsse::ExperimentRunner runner(config);
+    runner.reset(config);
+    for (long k = 1; k <= 50; ++k) {
+        const std::optional<rsse::StepFrame> frame = runner.step(rsse::Control{1.0, 0.0});
+        ASSERT_TRUE(frame.has_value());
+        EXPECT_DOUBLE_EQ(frame->time, k * 0.01);
+    }
+    EXPECT_FALSE(runner.step(rsse::Control{1.0, 0.0}).has_value());
+}
+
+// Unbounded: duration = nullopt -> 1000 steps all return frames; the
+// accumulation is t = 0 plus 1000 steps.
+TEST(ExperimentRunnerTest, UnboundedStepNeverEnds) {
+    rsse::ExperimentConfig config;
+    config.simulation.duration = std::nullopt;
+    rsse::ExperimentRunner runner(config);
+    runner.reset(config);
+    for (int i = 0; i < 1000; ++i) {
+        ASSERT_TRUE(runner.step(rsse::Control{1.0, 0.0}).has_value());
+    }
+    EXPECT_EQ(runner.result().trajectory.size(), 1001u);
+}
+
+// Time-varying control (decision 3): v = 1 for 10 steps, then v = -1 for
+// 10 steps -> x rises then falls (the second command reverses the motion).
+TEST(ExperimentRunnerTest, TimeVaryingControlAffectsTrajectory) {
+    rsse::ExperimentConfig config;
+    config.simulation.dt = 0.01;
+    config.simulation.duration = 0.5;
+    config.control = rsse::Control{1.0, 0.0};
+    rsse::ExperimentRunner runner(config);
+    runner.reset(config);
+    double peak_x = 0.0;
+    for (int i = 0; i < 10; ++i) { peak_x = runner.step(rsse::Control{1.0, 0.0})->true_state[0]; }
+    double end_x = 0.0;
+    for (int i = 0; i < 10; ++i) { end_x = runner.step(rsse::Control{-1.0, 0.0})->true_state[0]; }
+    EXPECT_GT(peak_x, 0.05);   // v = 1 over 0.1 s gives about +0.1
+    EXPECT_LT(end_x, peak_x);  // v = -1 takes effect: x descends
+}
+
+// Determinism (Review Focus "reset determinism"): with a fixed control,
+// reset(config) + n_steps steps yields a result() that matches run()'s
+// result() element by element exactly.
+TEST(ExperimentRunnerTest, StepSequenceMatchesRun) {
+    rsse::ExperimentConfig config;  // GPS on, noise off, estimator off (pure determinism check)
+    config.sensors.gps.noise.enabled = false;
+    config.process_noise.enabled = false;
+    const rsse::ExperimentResult expected = rsse::ExperimentRunner(config).run();
+
+    rsse::ExperimentRunner runner(config);
+    runner.reset(config);
+    const long n_steps = std::lround(*config.simulation.duration / config.simulation.dt);
+    for (long k = 0; k < n_steps; ++k) {
+        ASSERT_TRUE(runner.step(config.control).has_value());
+    }
+    const rsse::ExperimentResult actual = runner.result();
+    ASSERT_EQ(actual.trajectory.size(), expected.trajectory.size());
+    for (std::size_t i = 0; i < expected.trajectory.size(); ++i) {
+        EXPECT_DOUBLE_EQ(actual.trajectory[i].time, expected.trajectory[i].time);
+        EXPECT_TRUE(actual.trajectory[i].state.isApprox(expected.trajectory[i].state));
+    }
+    ASSERT_EQ(actual.observations.size(), expected.observations.size());
+    for (std::size_t i = 0; i < expected.observations.size(); ++i) {
+        EXPECT_TRUE(actual.observations[i].observation.isApprox(expected.observations[i].observation));
+    }
+}
+
+// Fusion enabled (estimator + encoders + GPS, noise off, fixed control):
+// the result() of a reset() + step() sequence matches run()'s result()
+// element by element — proving the ZOH odometry_control_ prediction path
+// behaves identically through the shared advance() (Review Focus: the
+// estimator prediction control branch, commanded vs measured).
+TEST(ExperimentRunnerTest, FusionStepSequenceMatchesRun) {
+    rsse::ExperimentConfig config;  // encoders on (default)
+    config.estimator.enabled = true;
+    config.process_noise.enabled = false;
+    config.sensors.gps.noise.enabled = false;
+    const rsse::ExperimentResult expected = rsse::ExperimentRunner(config).run();
+
+    rsse::ExperimentRunner runner(config);
+    runner.reset(config);
+    const long n_steps = std::lround(*config.simulation.duration / config.simulation.dt);
+    for (long k = 0; k < n_steps; ++k) {
+        ASSERT_TRUE(runner.step(config.control).has_value());
+    }
+    const rsse::ExperimentResult actual = runner.result();
+    EXPECT_EQ(actual.warnings, expected.warnings);
+    ASSERT_EQ(actual.trajectory.size(), expected.trajectory.size());
+    for (std::size_t i = 0; i < expected.trajectory.size(); ++i) {
+        EXPECT_DOUBLE_EQ(actual.trajectory[i].time, expected.trajectory[i].time);
+        EXPECT_TRUE(actual.trajectory[i].state.isApprox(expected.trajectory[i].state));
+    }
+    ASSERT_EQ(actual.observations.size(), expected.observations.size());
+    for (std::size_t i = 0; i < expected.observations.size(); ++i) {
+        EXPECT_DOUBLE_EQ(actual.observations[i].time, expected.observations[i].time);
+        EXPECT_TRUE(actual.observations[i].observation.isApprox(expected.observations[i].observation));
+    }
+    ASSERT_EQ(actual.encoder_observations.size(), expected.encoder_observations.size());
+    for (std::size_t i = 0; i < expected.encoder_observations.size(); ++i) {
+        EXPECT_DOUBLE_EQ(actual.encoder_observations[i].time, expected.encoder_observations[i].time);
+        EXPECT_TRUE(actual.encoder_observations[i].observation.isApprox(expected.encoder_observations[i].observation));
+    }
+    ASSERT_EQ(actual.estimates.size(), expected.estimates.size());
+    for (std::size_t i = 0; i < expected.estimates.size(); ++i) {
+        EXPECT_DOUBLE_EQ(actual.estimates[i].time, expected.estimates[i].time);
+        EXPECT_TRUE(actual.estimates[i].estimate.isApprox(expected.estimates[i].estimate));
+    }
+}
+
+// Fusion disabled (estimator on, encoders off): equivalence of the
+// commanded-control prediction branch; the "encoders are disabled"
+// warning must match as well.
+TEST(ExperimentRunnerTest, NoFusionStepSequenceMatchesRun) {
+    rsse::ExperimentConfig config;
+    config.estimator.enabled = true;
+    config.sensors.encoders.enabled = false;
+    config.process_noise.enabled = false;
+    config.sensors.gps.noise.enabled = false;
+    const rsse::ExperimentResult expected = rsse::ExperimentRunner(config).run();
+
+    rsse::ExperimentRunner runner(config);
+    runner.reset(config);
+    const long n_steps = std::lround(*config.simulation.duration / config.simulation.dt);
+    for (long k = 0; k < n_steps; ++k) {
+        ASSERT_TRUE(runner.step(config.control).has_value());
+    }
+    const rsse::ExperimentResult actual = runner.result();
+    EXPECT_EQ(actual.warnings, expected.warnings);
+    ASSERT_EQ(actual.trajectory.size(), expected.trajectory.size());
+    for (std::size_t i = 0; i < expected.trajectory.size(); ++i) {
+        EXPECT_DOUBLE_EQ(actual.trajectory[i].time, expected.trajectory[i].time);
+        EXPECT_TRUE(actual.trajectory[i].state.isApprox(expected.trajectory[i].state));
+    }
+    ASSERT_EQ(actual.observations.size(), expected.observations.size());
+    for (std::size_t i = 0; i < expected.observations.size(); ++i) {
+        EXPECT_DOUBLE_EQ(actual.observations[i].time, expected.observations[i].time);
+        EXPECT_TRUE(actual.observations[i].observation.isApprox(expected.observations[i].observation));
+    }
+    // Encoders disabled on both sides: both vectors are empty.
+    ASSERT_EQ(actual.encoder_observations.size(), expected.encoder_observations.size());
+    ASSERT_EQ(actual.estimates.size(), expected.estimates.size());
+    for (std::size_t i = 0; i < expected.estimates.size(); ++i) {
+        EXPECT_DOUBLE_EQ(actual.estimates[i].time, expected.estimates[i].time);
+        EXPECT_TRUE(actual.estimates[i].estimate.isApprox(expected.estimates[i].estimate));
+    }
+}
+
+// reset() は dt をガードする: dt <= 0 なら std::invalid_argument を投げる。
+TEST(ExperimentRunnerTest, ResetThrowsWhenDtNonPositive) {
+    rsse::ExperimentConfig config;  // 既定は有効
+    config.simulation.dt = 0.0;
+    rsse::ExperimentRunner runner(config);
+    EXPECT_THROW(runner.reset(config), std::invalid_argument);
 }

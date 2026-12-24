@@ -31,7 +31,7 @@ TEST(ExperimentConfigTest, FullConfiguration) {
     EXPECT_EQ(config.control[0], 2.5);
     EXPECT_EQ(config.control[1], -0.5);
     EXPECT_EQ(config.simulation.dt, 0.05);
-    EXPECT_EQ(config.simulation.duration, 20.0);
+    EXPECT_EQ(*config.simulation.duration, 20.0);
     EXPECT_EQ(config.simulation.seed, 7u);
     EXPECT_EQ(config.initial_state[0], 1.0);
     EXPECT_EQ(config.initial_state[1], -2.0);
@@ -48,7 +48,7 @@ TEST(ExperimentConfigTest, EmptyObjectUsesDefaults) {
     EXPECT_EQ(config.control[0], 1.0);
     EXPECT_EQ(config.control[1], 0.2);
     EXPECT_EQ(config.simulation.dt, 0.01);
-    EXPECT_EQ(config.simulation.duration, 10.0);
+    EXPECT_EQ(*config.simulation.duration, 10.0);
     EXPECT_EQ(config.simulation.seed, 42u);
     EXPECT_TRUE(config.initial_state.isZero());
     EXPECT_TRUE(config.output.write_csv);
@@ -186,6 +186,14 @@ TEST(ExperimentConfigTest, Validation) {
 
     config.control[0] = std::numeric_limits<double>::quiet_NaN();
     EXPECT_FALSE(rsse::validate_experiment_config(config, error));
+}
+
+// nullopt（unbounded）は検証を通る。
+TEST(ExperimentConfigTest, UnboundedDurationValidates) {
+    rsse::ExperimentConfig config;
+    config.simulation.duration = std::nullopt;
+    std::string error;
+    EXPECT_TRUE(rsse::validate_experiment_config(config, error)) << error;
 }
 
 // Sensor defaults: GPS enabled, period 0.1 s, noise enabled (gaussian with
