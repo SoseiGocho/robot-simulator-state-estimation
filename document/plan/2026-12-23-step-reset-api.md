@@ -345,7 +345,7 @@ TEST(ExperimentRunnerTest, ResetClearsAccumulation) {
 
 - [ ] **Step 2: ビルドして RED を確認する**
 
-Run: `cmake --build --preset debug --parallel --target test_experiment_runner && ctest --preset debug -R ExperimentRunner`
+Run: `cmake --build --preset debug --parallel --target test_experiment_runner && ctest --preset debug -R test_experiment_runner`
 Expected: コンパイルエラー（`StepFrame` / `reset` / `result` 未定義）——valid な RED。
 
 - [ ] **Step 3: 実装する**
@@ -460,7 +460,7 @@ TEST(ExperimentRunnerTest, StepSequenceMatchesRun) {
 
 - [ ] **Step 2: ビルドして RED を確認する**
 
-Run: `cmake --build --preset debug --parallel --target test_experiment_runner && ctest --preset debug -R ExperimentRunner`
+Run: `cmake --build --preset debug --parallel --target test_experiment_runner && ctest --preset debug -R test_experiment_runner`
 Expected: コンパイルエラー（`step` 未定義）——valid な RED。
 
 - [ ] **Step 3: 実装する**
@@ -561,7 +561,7 @@ TEST(ExperimentRunnerTest, NoFusionStepSequenceMatchesRun) {
 
 - [ ] **Step 2: ビルドして GREEN を確認する**
 
-Run: `cmake --build --preset debug --parallel --target test_experiment_runner && ctest --preset debug -R ExperimentRunner`
+Run: `cmake --build --preset debug --parallel --target test_experiment_runner && ctest --preset debug -R test_experiment_runner`
 Expected: PASS（共有 `advance()` が正しければ最初から緑——characterization/regression ガードとして機能する）。FAIL の場合は `advance()` の融合分岐か `reset()` の再構築順序（builder 決定 3）に問題があるため、推測せず原因を特定して修正する。
 
 - [ ] **Step 3: コミットする**
