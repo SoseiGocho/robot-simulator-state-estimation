@@ -605,12 +605,12 @@ TEST(ExperimentRunnerTest, ResetThrowsWhenDtNonPositive) {
 
 - [ ] **Step 2: ビルドして RED を確認する**
 
-Run: `cmake --build --preset debug --parallel --target test_experiment_runner && ctest --preset debug -R ExperimentRunner`
+Run: `cmake --build --preset debug --parallel --target test_experiment_runner && ctest --preset debug -R test_experiment_runner`
 Expected: FAIL（現状 `reset()` は `dt = 0` でも `std::invalid_argument` を投げない——`lround(duration/dt)` の未定義動作や部品構築の例外など、別経路で失敗する）。
 
 - [ ] **Step 3: 実装する**
 
-`initialize()` 冒頭（`config_ = config` の直後）にガードを追加する:
+`initialize()` 冒頭（最初の文として、`config_ = config` の前）にガードを追加する — 投げられたとき runner が直前の整合状態を保つ（例外アトミシティ）:
 
 ```cpp
 if (!(config.simulation.dt > 0.0)) {
