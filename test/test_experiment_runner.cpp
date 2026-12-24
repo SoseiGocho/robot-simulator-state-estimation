@@ -612,3 +612,11 @@ TEST(ExperimentRunnerTest, NoFusionStepSequenceMatchesRun) {
         EXPECT_TRUE(actual.estimates[i].estimate.isApprox(expected.estimates[i].estimate));
     }
 }
+
+// reset() は dt をガードする: dt <= 0 なら std::invalid_argument を投げる。
+TEST(ExperimentRunnerTest, ResetThrowsWhenDtNonPositive) {
+    rsse::ExperimentConfig config;  // 既定は有効
+    config.simulation.dt = 0.0;
+    rsse::ExperimentRunner runner(config);
+    EXPECT_THROW(runner.reset(config), std::invalid_argument);
+}

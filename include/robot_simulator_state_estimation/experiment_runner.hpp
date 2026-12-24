@@ -125,8 +125,9 @@ public:
     // same config always yields the same experiment (the RNG is re-seeded
     // from config.simulation.seed); a different config starts a new
     // scenario. Throws whatever the component factories throw for invalid
-    // settings. Precondition: config.simulation.dt must be > 0 (as
-    // validate_experiment_config enforces); otherwise behavior is undefined.
+    // settings, and std::invalid_argument when config.simulation.dt <= 0
+    // (initialize() guards it; validate_experiment_config enforces the same
+    // on the CLI path).
     StepFrame reset(const ExperimentConfig& config) {
         return initialize(config);
     }
@@ -188,6 +189,9 @@ private:
     // state, so the runner can be re-run from scratch. Returns the t = 0
     // StepFrame (initial state plus any observations due at t = 0).
     StepFrame initialize(const ExperimentConfig& config) {
+        if (!(config.simulation.dt > 0.0)) {
+            throw std::invalid_argument("simulator.dt must be positive");
+        }
         config_ = config;
         trajectory_.clear();
         observations_.clear();
