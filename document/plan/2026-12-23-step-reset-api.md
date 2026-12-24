@@ -579,3 +579,59 @@ git commit -m "[add] Add fusion-equivalence tests for the step() path."
 - CLI 手動確認: 既存の `--config` 付き実験が `run()` 経路で従来どおり動作すること（`./build/debug/source/robot_simulator_state_estimation --config <既存設定>`）。CLI は無変更のため予期した差分は出ないが、Task 1-2 のリファクタリング最終確認として一度実行する。
 - レビュー委譲（AGENTS.md 慣行）: 各タスク完了後 = explorer（ブリーフと Global Constraints に対する diff の読み取り専用検証・指摘報告のみ）、全タスク完了後 = oracle（ブランチ全体レビュー）。
 - コミットはタスクごと 5 件（Task 1〜5）。メッセージ形式 `[add]`/`[update]`・動詞原形・末尾ピリオド遵守。
+
+---
+
+### Task 6: `dt > 0` precondition ガード（フォローアップ追記 2026-12-24）
+
+**背景:** 最終レビュー（oracle・2026-12-24）が、`reset()`/`step()` 内の `std::lround(*duration / dt)` は `dt <= 0` で未定義動作であり、プログラマチック経路に `dt` の検証がないことを指摘した（CLI 経路は `validate_experiment_config` で保護）。当初は計画スコープ外として見送っていた（SDD ledger Ruling 7）が、ユーザー指示により task として追加する。
+
+**Files:**
+- Modify: `include/robot_simulator_state_estimation/experiment_runner.hpp`
+- Test: `test/test_experiment_runner.cpp`
+
+- [ ] **Step 1: 失敗するテストを書く**
+
+`test/test_experiment_runner.cpp` に追加（既存テストのスタイルに従う）:
+
+```cpp
+TEST(ExperimentRunnerTest, ResetThrowsWhenDtNonPositive) {
+    ExperimentConfig config;  // 既定は有効
+    config.simulation.dt = 0.0;
+    ExperimentRunner runner(config);
+    EXPECT_THROW(runner.reset(config), std::invalid_argument);
+}
+```
+
+- [ ] **Step 2: ビルドして RED を確認する**
+
+Run: `cmake --build --preset debug --parallel --target test_experiment_runner && ctest --preset debug -R ExperimentRunner`
+Expected: FAIL（現状 `reset()` は `dt = 0` でも `std::invalid_argument` を投げない——`lround(duration/dt)` の未定義動作や部品構築の例外など、別経路で失敗する）。
+
+- [ ] **Step 3: 実装する**
+
+`initialize()` 冒頭（`config_ = config` の直後）にガードを追加する:
+
+```cpp
+if (!(config.simulation.dt > 0.0)) {
+    throw std::invalid_argument("simulator.dt must be positive");
+}
+```
+
+エラーメッセージは `library/config.cpp` の `validate_experiment_config` の既存文言（L582: `"simulator.dt must be positive"`）と一致させる。
+
+あわせて `reset()` の doc コメントの precondition 行（「otherwise behavior is undefined」）を、「`dt <= 0` のとき `std::invalid_argument` を投げる」旨に更新する。
+
+注意: `run()` の `dt <= 0` 挙動は未定義動作から `std::invalid_argument` に変化（意図的）。有効な config の出力は不変。既存テスト・呼び出しは `dt = 0` を渡さない（CLI は事前検証済み）。
+
+- [ ] **Step 4: ビルドして GREEN を確認する**
+
+Run: `cmake --build --preset debug --parallel && ctest --preset debug`
+Expected: 全 PASS（18/18 バイナリ・ExperimentRunner テストが +1）。
+
+- [ ] **Step 5: コミットする**
+
+```bash
+git add include/robot_simulator_state_estimation/experiment_runner.hpp test/test_experiment_runner.cpp
+git commit -m "[fix] Guard against non-positive dt in ExperimentRunner::initialize()."
+```
