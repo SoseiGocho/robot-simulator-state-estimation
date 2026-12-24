@@ -80,8 +80,10 @@ struct StepFrame {
 // Interactive use goes through reset(config) — which rebuilds everything
 // and returns the t = 0 StepFrame — and step(control), which advances one
 // dt and returns that step's frame (nullopt at the end of a bounded run;
-// frames forever when duration is unbounded). result() exposes the
-// accumulated data at any time. step() always advances exactly one dt:
+// frames forever when duration is unbounded). result() returns the
+// accumulated data on demand (it copies all vectors — see its own note;
+// intended for terminal/metrics retrieval, not per-frame polling).
+// step() always advances exactly one dt:
 // wall-clock synchronization is the caller's responsibility (the WebUI
 // accumulates real elapsed time and calls step() whenever it reaches dt),
 // which keeps the C++ side fixed-time stepping and deterministic.
