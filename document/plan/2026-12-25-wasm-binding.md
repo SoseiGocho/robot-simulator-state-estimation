@@ -327,24 +327,34 @@ git commit -m "[add] Add wasm_step and wasm_result bindings."
 
 ---
 
-### Task 5: ドキュメンテーション（README への WASM ビルド追記）
+### Task 5: ドキュメンテーション（README への WASM バインディング追記）
 
-WASM バインディングのビルド手順とテストの実行方法を `README.md` に追記する。あわせて「構造」表に `wasm/` ディレクトリを追加し、このバインディングがリアルタイム描画 WebUI の基盤であることを簡潔に述べる。コードの振る舞いを変える変更は無く、ドキュメントのみのタスクである。
+WASM バインディングの位置づけ・ビルド手順・テストの実行方法・JS 側 API の使い方を `README.md` に追記する。あわせて「概要」節にバインディング層が実装済みであることを追記し、「構造」表に `wasm/` ディレクトリを追加する。コードの振る舞いを変える変更は無く、ドキュメントのみのタスクである。
 
 **Files:**
 - Modify: `README.md`
 
 **Interfaces:**
-- Consumes: Task 2 が定義する `wasm` / `wasm-build` preset とビルド出力、Task 3 / 4 が追加する Node テスト（`wasm/test/*.test.js`）。
-- Produces: `README.md` の「WASM ビルド」節（前提・ビルド・テスト手順）と、「構造」表の `wasm/` 行。
+- Consumes: Task 2 が定義する `wasm` / `wasm-build` preset とビルド出力、Task 3 / 4 が追加する Node テスト（`wasm/test/*.test.js`）とバインディング API（`wasm_reset` / `wasm_step` / `wasm_result`・`StepFrameView`）。
+- Produces: `README.md` の「概要」節の更新、「WASM バインディング」節（位置づけ・ビルド・テスト・API）、「構造」表の `wasm/` 行。
 
-注: ドキュメンテーションのタスクのため、RED / GREEN の単体テストは持たない。代わりに Step 2 で、記載するコマンドとパスが Task 2〜4 が定義する preset 名・出力先・テストファイルと一致することを検証する。`AGENTS.md` の構造節への `wasm/` 追記は Task 2 ですでに行うため、本タスクでは扱わない。
+注: ドキュメンテーションのタスクのため、RED / GREEN の単体テストは持たない。代わりに Step 3 で、記載するコマンド・パス・API 名が Task 2〜4 が定義する実物と一致することを検証する。`AGENTS.md` の構造節への `wasm/` 追記は Task 2 ですでに行うため、本タスクでは扱わない。
 
-- [ ] **Step 1: `README.md` に「WASM ビルド」節を追加する**
+- [ ] **Step 1: 「概要」節に WASM バインディング層の追記を行う**
 
-「ビルドとテスト」節の直後に「WASM ビルド」節を新設する。記載内容は以下のとおり。
+「概要」節の現状記述（「現状は C++ コア…が実装済みです。」）に対し、WASM バインディング層が実装済みであることを追記する。措辞は次の意図を満たすこと:
 
-- 前提: Emscripten（emsdk）が必要で、`EMSDK` 環境変数が設定済みであること。`wasm` preset はネイティブの `debug` / `release` とは別に、Emscripten ツールチェーンを `toolchainFile` で指定する。
+- C++ コアをブラウザから WASM として利用するためのバインディング層（Emscripten / embind）が実装済みであること。
+- これがリアルタイム描画 WebUI の**基盤**であることを述べつつ、**WebUI 本体は依然として未実装**であることが明確に読み取れること。「以降の目標」に WebUI 等が「未実装」として残る事と矛盾しないこと。
+
+措辞の例（調整してよい）: 「さらに、C++ コアをブラウザから WASM として利用するためのバインディング層も実装しており、リアルタイム描画 WebUI の下地となる（WebUI 本体は未実装）。」
+
+- [ ] **Step 2: 「WASM バインディング」節を追加する**
+
+「ビルドとテスト」節の直後に「WASM バインディング」節を新設する。位置づけ・ビルド・テスト・公開 API・使い方例を記載する。
+
+- 位置づけ: C++ コア（`ExperimentRunner`）をブラウザから利用するための embind バインディング。リアルタイム描画 WebUI の基盤。
+- 前提: Emscripten（emsdk）と `EMSDK` 環境変数が必要。`wasm` preset はネイティブの `debug` / `release` とは別に、`toolchainFile` で Emscripten ツールチェーンを指定する。
 - ビルド:
 
 ```bash
@@ -354,22 +364,57 @@ cmake --build --preset wasm-build
 
 - 出力: `build/wasm/binding.js` と `build/wasm/binding.wasm`。`MODULARIZE` により、JavaScript 側は `createModule()` ファクトリからモジュールを受け取る。
 - テスト: Node.js が必要。`node wasm/test/harness.test.js` でハーネスを、Task 3 / 4 の `reset.test.js` / `step_result.test.js` でバインディングを検証する。`ctest` はネイティブの GoogleTest 用であり、WASM の Node テストは含まない。
-- 位置づけ: このバインディングは C++ コア（`ExperimentRunner`）をブラウザから利用するための基盤であり、境界は `wasm_reset` / `wasm_step` / `wasm_result` の三関数（詳細は ADR 2026-12-25-wasm-binding）。リアルタイム描画 WebUI の下地となる。
 
-- [ ] **Step 2: 「構造」表に `wasm/` を追記し、記載内容の一致性を検証する**
+公開 API は三関数と `StepFrameView`（境界の詳細は ADR 2026-12-25-wasm-binding）:
+
+| 関数 | 引数 | 戻り値 | 説明 |
+| --- | --- | --- | --- |
+| `wasm_reset` | 設定 JSON 文字列 | `StepFrameView` | シミュレーターを初期化し t=0 のフレームを返す。不正な設定のときは例外を投げる（JS 側から `try` / `catch` 可能）。 |
+| `wasm_step` | 直線速度 `v`、角速度 `omega` | `StepFrameView` または `null` | 制御入力で 1 ステップ進め、フレームを返す。bounded 実行の終端に達すると `null`。 |
+| `wasm_result` | なし | 結果オブジェクト | 蓄積された軌跡・観測・推定値・エンコーダ観測・警告を返す。 |
+
+`StepFrameView` のフィールド:
+
+| フィールド | 型 | 意味 |
+| --- | --- | --- |
+| `time` | `number` | 時刻 [s] |
+| `trueState` | `number[]` | 真の状態 `[x, y, theta]` |
+| `estimate` | `number[]` または `null` | 推定状態 `[x, y, theta]`（推定器無効時は `null`） |
+| `covariance` | `number[]` または `null` | 推定誤差共分散（行優先の平坦 9 要素。推定器無効時は `null`） |
+| `gpsObs` | `number[]` または `null` | GPS 観測 `[x, y]`（GPS 無効時は `null`） |
+| `encoderTicks` | `number[]` または `null` | エンコーダ観測（ホイールティック増分。エンコーダ無効時は `null`） |
+
+`wasm_result` が返すオブジェクトは `trajectory` / `observations` / `estimates` / `encoderObservations` / `warnings` を持つ。各サンプルは `{ time, … }` の形で（CSV の列に対応）、`warnings` は文字列配列。
+
+使い方の例（例示。実装時に設定パーサで検証すること）:
+
+```js
+const createModule = require("./build/wasm/binding.js");
+createModule().then((Module) => {
+    Module.wasm_reset(JSON.stringify({ simulator: { dt: 0.1, duration: 10.0 } }));
+    let frame = Module.wasm_step(1.0, 0.0);
+    while (frame !== null) {
+        console.log(frame.time, frame.trueState);
+        frame = Module.wasm_step(1.0, 0.0);
+    }
+    const result = Module.wasm_result();
+});
+```
+
+- [ ] **Step 3: 「構造」表に `wasm/` を追記し、記載内容の一致性を検証する**
 
 「構造」表に次の行を追加する。
 
 | `wasm/` | WASM バインディング（Emscripten / embind。`binding.cpp` と Node テスト） |
 
-検証として、Step 1 で書いたコマンドとパスが実物と一致することを確認する。
+検証として、Step 1・2 で書いた内容が実物と一致することを確認する。
 
-Run: `grep -n "preset wasm\|build/wasm\|wasm/test" README.md`
-Expected: 追記した行がすべてヒットし、preset 名（`wasm` / `wasm-build`）、出力先（`build/wasm/`）、テストパス（`wasm/test/`）が Task 2〜4 の定義と一致する。Typo や記載漏れが無いこと。
+Run: `grep -n "preset wasm\|build/wasm\|wasm/test\|wasm_reset\|wasm_step\|wasm_result" README.md`
+Expected: 追記した行がすべてヒットし、preset 名（`wasm` / `wasm-build`）、出力先（`build/wasm/`）、テストパス（`wasm/test/`）、API 名（`wasm_reset` / `wasm_step` / `wasm_result`）が Task 2〜4 の定義と一致する。Typo や記載漏れが無いこと。
 
-- [ ] **Step 3: コミットする**
+- [ ] **Step 4: コミットする**
 
 ```bash
 git add README.md
-git commit -m "[update] Document WASM build and test in README."
+git commit -m "[update] Document WASM binding build, test, and API in README."
 ```
