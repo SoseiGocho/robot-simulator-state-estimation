@@ -131,12 +131,16 @@ bool parse_simulator(const json& sim, ExperimentConfig& config, std::string& err
     if (!read_optional_number(sim, "dt", config.simulation.dt, error)) {
         return false;
     }
-    double duration_value = 0.0;
-    if (!read_optional_number(sim, "duration", duration_value, error)) {
-        return false;
-    }
-    if (sim.contains("duration")) {
-        config.simulation.duration = duration_value;
+    if (sim.contains("duration") && sim["duration"].is_null()) {
+        config.simulation.duration = std::nullopt;
+    } else {
+        double duration_value = 0.0;
+        if (!read_optional_number(sim, "duration", duration_value, error)) {
+            return false;
+        }
+        if (sim.contains("duration")) {
+            config.simulation.duration = duration_value;
+        }
     }
     if (!read_optional_uint(sim, "seed", config.simulation.seed,
                             std::numeric_limits<std::uint32_t>::max(), error)) {
