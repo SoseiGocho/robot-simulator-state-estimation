@@ -10,6 +10,7 @@
 
 namespace {
 
+using robot_simulator_state_estimation::Control;
 using robot_simulator_state_estimation::ExperimentConfig;
 using robot_simulator_state_estimation::ExperimentRunner;
 using robot_simulator_state_estimation::Observation;
@@ -65,15 +66,83 @@ StepFrameView to_view(const StepFrame& frame) {
 // Single-instance API (ADR 2026-12-25-wasm-binding): one static runner,
 // re-initialized from the parsed config on every call. reset() rebuilds all
 // components and accumulated state, so reuse across configs is safe.
+// Shared by wasm_reset / wasm_step / wasm_result; null until the first
+// wasm_reset (per-module-instance: a fresh createModule() starts over).
+std::optional<ExperimentRunner>& runner_storage() {
+    static std::optional<ExperimentRunner> runner;
+    return runner;
+}
+
 StepFrameView wasm_reset(const std::string& json) {
     ExperimentConfig config;
     std::string error;
     if (!robot_simulator_state_estimation::parse_experiment_config_json(json, config, error)) {
         throw std::runtime_error(error);
     }
-    static std::optional<ExperimentRunner> runner;
+    auto& runner = runner_storage();
     if (!runner) runner.emplace(config);
     return to_view(runner->reset(config));
+}
+
+// Advances one dt under control (v, omega). Returns JS null at the end of a
+// bounded run (C++ nullopt); unbounded runs supply frames forever. Throws
+// std::logic_error before the first wasm_reset.
+emscripten::val wasm_step(double v, double omega) {
+    auto& runner = runner_storage();
+    if (!runner) throw std::logic_error("step() requires reset() first");
+    const Control control{v, omega};
+    const std::optional<StepFrame> frame = runner->step(control);
+    if (!frame) return emscripten::val::null();
+    return emscripten::val(to_view(*frame));
+}
+
+// Accumulated data as {time, ...} sample objects (arrays mirror the CSV
+// columns: state/estimate are [x, y, theta], observation is [x, y]) plus the
+// warnings string array. Empty arrays when no experiment has been reset yet.
+emscripten::val wasm_result() {
+    std::vector<emscripten::val> trajectory;
+    std::vector<emscripten::val> observations;
+    std::vector<emscripten::val> encoder_observations;
+    std::vector<emscripten::val> estimates;
+    std::vector<emscripten::val> warnings;
+    if (runner_storage()) {
+        const auto data = runner_storage()->result();
+        for (const auto& p : data.trajectory) {
+            emscripten::val sample = emscripten::val::object();
+            sample.set("time", p.time);
+            sample.set("state", emscripten::val::array(to_vector(p.state)));
+            trajectory.push_back(std::move(sample));
+        }
+        for (const auto& s : data.observations) {
+            emscripten::val sample = emscripten::val::object();
+            sample.set("time", s.time);
+            sample.set("observation", emscripten::val::array(to_vector(s.observation)));
+            observations.push_back(std::move(sample));
+        }
+        for (const auto& s : data.encoder_observations) {
+            emscripten::val sample = emscripten::val::object();
+            sample.set("time", s.time);
+            sample.set("observation", emscripten::val::array(to_vector(s.observation)));
+            encoder_observations.push_back(std::move(sample));
+        }
+        for (const auto& s : data.estimates) {
+            emscripten::val sample = emscripten::val::object();
+            sample.set("time", s.time);
+            sample.set("estimate", emscripten::val::array(to_vector(s.estimate)));
+            estimates.push_back(std::move(sample));
+        }
+        for (const auto& w : data.warnings) {
+            warnings.push_back(emscripten::val::u8string(w.c_str()));
+        }
+    }
+    emscripten::val result = emscripten::val::object();
+    result.set("trajectory", emscripten::val::array(trajectory.begin(), trajectory.end()));
+    result.set("observations", emscripten::val::array(observations.begin(), observations.end()));
+    result.set("estimates", emscripten::val::array(estimates.begin(), estimates.end()));
+    result.set("encoderObservations",
+                emscripten::val::array(encoder_observations.begin(), encoder_observations.end()));
+    result.set("warnings", emscripten::val::array(warnings.begin(), warnings.end()));
+    return result;
 }
 
 }  // namespace
@@ -91,4 +160,6 @@ EMSCRIPTEN_BINDINGS(step_frame) {
         .field("gpsObs", &StepFrameView::gpsObs)
         .field("encoderTicks", &StepFrameView::encoderTicks);
     emscripten::function("wasm_reset", &wasm_reset);
+    emscripten::function("wasm_step", &wasm_step);
+    emscripten::function("wasm_result", &wasm_result);
 }
