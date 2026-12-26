@@ -17,6 +17,7 @@ include(CTest)
 add_subdirectory(third_party)
 add_subdirectory(library)
 add_subdirectory(source)
+add_subdirectory(wasm)
 
 if(BUILD_TESTING)
     add_subdirectory(test)

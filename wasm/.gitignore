@@ -1,0 +1,8 @@
+*
+!*/
+
+!/.gitignore
+
+!/CMakeLists.txt
+!/binding.cpp
+!/test/harness.test.js
