@@ -99,7 +99,8 @@ struct ExperimentConfig {
 //     "w": 0.2,               // angular velocity [rad/s]
 //     "dt": 0.01,             // time step [s]
 //     "duration": 10.0,       // simulation time [s] (optional; default 10.0
-//                             // when absent; must be finite and positive)
+//                             // when absent; `null` means unbounded; must be
+//                             // finite and positive when set)
 //     "seed": 42,             // random seed (integer in [0, 4294967295])
 //     "integrator": "exact",  // true-trajectory integrator: "euler", "rk4" or "exact"
 //     "initial_state": {"x": 0.0, "y": 0.0, "theta": 0.0}
@@ -179,11 +180,11 @@ struct ExperimentConfig {
 // }
 //
 // Duration semantics: `duration` is optional. When absent from the JSON the
-// default 10.0 applies; an unbounded run (std::nullopt) cannot be expressed
-// through JSON or CLI flags and is only set programmatically, for interactive
-// use (ExperimentRunner::step()). validate_experiment_config() accepts
-// nullopt as unbounded; ExperimentRunner::run() requires a bounded duration
-// and throws std::invalid_argument otherwise.
+// default 10.0 applies; `"duration": null` expresses an unbounded run
+// (std::nullopt) for interactive use (ExperimentRunner::step()). CLI flags
+// cannot express it. validate_experiment_config() accepts nullopt as
+// unbounded; ExperimentRunner::run() requires a bounded duration and throws
+// std::invalid_argument otherwise.
 //
 // Unknown keys are rejected at every level so that typos fail loudly.
 // On failure, returns false and writes a descriptive message to `error`;
