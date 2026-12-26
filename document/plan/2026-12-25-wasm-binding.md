@@ -324,3 +324,52 @@ Expected: `STEP_RESULT_OK`、終了コード 0。全アサート PASS。
 git add wasm/binding.cpp wasm/test/step_result.test.js wasm/.gitignore
 git commit -m "[add] Add wasm_step and wasm_result bindings."
 ```
+
+---
+
+### Task 5: ドキュメンテーション（README への WASM ビルド追記）
+
+WASM バインディングのビルド手順とテストの実行方法を `README.md` に追記する。あわせて「構造」表に `wasm/` ディレクトリを追加し、このバインディングがリアルタイム描画 WebUI の基盤であることを簡潔に述べる。コードの振る舞いを変える変更は無く、ドキュメントのみのタスクである。
+
+**Files:**
+- Modify: `README.md`
+
+**Interfaces:**
+- Consumes: Task 2 が定義する `wasm` / `wasm-build` preset とビルド出力、Task 3 / 4 が追加する Node テスト（`wasm/test/*.test.js`）。
+- Produces: `README.md` の「WASM ビルド」節（前提・ビルド・テスト手順）と、「構造」表の `wasm/` 行。
+
+注: ドキュメンテーションのタスクのため、RED / GREEN の単体テストは持たない。代わりに Step 2 で、記載するコマンドとパスが Task 2〜4 が定義する preset 名・出力先・テストファイルと一致することを検証する。`AGENTS.md` の構造節への `wasm/` 追記は Task 2 ですでに行うため、本タスクでは扱わない。
+
+- [ ] **Step 1: `README.md` に「WASM ビルド」節を追加する**
+
+「ビルドとテスト」節の直後に「WASM ビルド」節を新設する。記載内容は以下のとおり。
+
+- 前提: Emscripten（emsdk）が必要で、`EMSDK` 環境変数が設定済みであること。`wasm` preset はネイティブの `debug` / `release` とは別に、Emscripten ツールチェーンを `toolchainFile` で指定する。
+- ビルド:
+
+```bash
+cmake --preset wasm
+cmake --build --preset wasm-build
+```
+
+- 出力: `build/wasm/binding.js` と `build/wasm/binding.wasm`。`MODULARIZE` により、JavaScript 側は `createModule()` ファクトリからモジュールを受け取る。
+- テスト: Node.js が必要。`node wasm/test/harness.test.js` でハーネスを、Task 3 / 4 の `reset.test.js` / `step_result.test.js` でバインディングを検証する。`ctest` はネイティブの GoogleTest 用であり、WASM の Node テストは含まない。
+- 位置づけ: このバインディングは C++ コア（`ExperimentRunner`）をブラウザから利用するための基盤であり、境界は `wasm_reset` / `wasm_step` / `wasm_result` の三関数（詳細は ADR 2026-12-25-wasm-binding）。リアルタイム描画 WebUI の下地となる。
+
+- [ ] **Step 2: 「構造」表に `wasm/` を追記し、記載内容の一致性を検証する**
+
+「構造」表に次の行を追加する。
+
+| `wasm/` | WASM バインディング（Emscripten / embind。`binding.cpp` と Node テスト） |
+
+検証として、Step 1 で書いたコマンドとパスが実物と一致することを確認する。
+
+Run: `grep -n "preset wasm\|build/wasm\|wasm/test" README.md`
+Expected: 追記した行がすべてヒットし、preset 名（`wasm` / `wasm-build`）、出力先（`build/wasm/`）、テストパス（`wasm/test/`）が Task 2〜4 の定義と一致する。Typo や記載漏れが無いこと。
+
+- [ ] **Step 3: コミットする**
+
+```bash
+git add README.md
+git commit -m "[update] Document WASM build and test in README."
+```
