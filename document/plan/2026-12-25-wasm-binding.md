@@ -4,7 +4,7 @@
 
 **Goal:** C++ コア（`ExperimentRunner`）を WebAssembly としてブラウザから利用できるようにし、インタラクティブな WebUI の基盤となる embind バインディング層と、その前提となる config の unbounded duration 対応を実装する。
 
-**Architecture:** C++ コアを Emscripten（`emcc`）で wasm にコンパイルし、embind で JavaScript に公開する。境界は ADR 2026-12-25-wasm-binding の決定どおり、`wasm_reset(json)` / `wasm_step(v, omega)` / `wasm_result()` の関数型・単一インスタンス API とする。config は JSON 文字列で受け取り、既存の `parse_experiment_config_json()` で検証する。`StepFrame` は JS 側に渡せるミラー構造体（`StepFrameView`）へ変換して返す。
+**Architecture:** C++ コアを Emscripten ツールチェーン（CMake の `wasm` preset）で wasm にコンパイルし、embind で JavaScript に公開する。境界は ADR 2026-12-25-wasm-binding の決定どおり、`wasm_reset(json)` / `wasm_step(v, omega)` / `wasm_result()` の関数型・単一インスタンス API とする。config は JSON 文字列で受け取り、既存の `parse_experiment_config_json()` で検証する。`StepFrame` は JS 側に渡せるミラー構造体（`StepFrameView`）へ変換して返す。
 
 **Tech Stack:** C++20、Emscripten（emcc 7.x、emsdk ソースビルド済み）、embind、nlohmann/json（既存・サードパーティ）、Node.js（バインディングのテスト）、GoogleTest（ネイティブのテスト）。
 
@@ -14,15 +14,15 @@
 
 以下は本計画が決定した事項であり、却下・変更の余地がある:
 
-1. **WASM ビルドはネイティブの CMake preset とは別の経路（`wasm/build.sh`）とする。** 理由: Emscripten ツールチェーンを既存のルート `CMakeLists.txt`／preset に統合すると、ネイティブ build・CI（`cmake --preset debug/release`）に条件分岐が増えリスクになる。スモークテストで実証済みの `emcc` 直接呼び出しをスクリプト化すれば、ネイティブ build から独立して再現できる。トレードオフ: ビルドロジックが CMake の外に出る。WASM バインディングが成熟したら CMake preset への統合を再検討する。
-2. **バインディング関連のファイルは新規トップレベルディレクトリ `wasm/` に隔離する**（`wasm/binding.cpp`、`wasm/build.sh`、`wasm/test/`）。ネイティブの `library/`・`source/`・`test/` と混ざらないようにするため。`AGENTS.md` の構造節に追記し、`wasm/.gitignore`（ホワイトリスト方式）を新設する。
+1. **WASM ビルドは CMake に統合し、専用の `wasm` preset を追加する。** 理由: Emscripten 公式が CMakePresets に対して推奨するのは configure preset の `toolchainFile` フィールド（`$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake`）を指すことで、`emcmake`／`emmake` は不要。ネイティブの `debug`／`release` と同じ preset 経路で再現でき、ビルドロジックを CMake の外（`build.sh`）に置く必要がない。Emscripten 固有部分（`wasm/` サブディレクトリ）は `if(EMSCRIPTEN)` でガードするため、ネイティブ build・CI（`cmake --preset debug/release`）は影響を受けない。wasm preset では `BUILD_TESTING=OFF` とし、ネイティブの GoogleTest と混ざらないようにする。トレードオフ: `CMakePresets.json` とルート `CMakeLists.txt` に wasm 用のエントリが増える（ただしガード済みでネイティブ経路は無変更）。
+2. **バインディング関連のファイルは新規トップレベルディレクトリ `wasm/` に隔離する**（`wasm/binding.cpp`、`wasm/CMakeLists.txt`、`wasm/test/`）。ネイティブの `library/`・`source/`・`test/` と混ざらないようにするため。`AGENTS.md` の構造節に追記し、`wasm/.gitignore`（ホワイトリスト方式）を新設する。
 3. **`StepFrameView` の表現:** ベクトルは `std::vector<double>`（`register_vector<double>` でバインド、スモークテスト実証済み）。covariance は行優先の平坦な 9 要素配列。optional は空のとき JS の `null`。フィールド名は `time` / `trueState` / `estimate` / `covariance` / `gpsObs` / `encoderTicks`。
 4. **Node テストは `node` 直接実行**（`ctest` には統合しない）。ネイティブの GoogleTest とは別経路のため。
 
 ## Global Constraints
 
 - C++20 のみ。`CMAKE_CXX_EXTENSIONS OFF`（`-std=gnu++20` ではない）。
-- ネイティブビルドは必ず preset（`debug` / `release`）を使う。`CMAKE_BUILD_TYPE` を手動指定しない。WASM ビルドは本計画の `wasm/build.sh` が別経路。
+- ネイティブビルドは必ず preset（`debug` / `release`）を使う。`CMAKE_BUILD_TYPE` を手動指定しない。WASM ビルドも preset 経路（`wasm` preset、`toolchainFile` で Emscripten ツールチェーンを指定）を使う。
 - サブモジュール（Eigen3 / nlohmann_json / GoogleTest）は `third_party/` 配下。
 - 各ディレクトリはホワイトリスト方式 `.gitignore`（`*` + `!/ファイル名`）。新規ファイルを追加したら、そのディレクトリの `.gitignore` に `!/ファイル名` を追記する。
 - ネイティブのテストは GoogleTest（`ctest --preset debug`）。WASM バインディングのテストは Node.js（`node` で直接実行）。
@@ -106,27 +106,29 @@ git commit -m "[add] Accept null JSON duration as unbounded in config parser."
 
 ---
 
-### Task 2: WASM ビルド パイプラインと Node テストハーネス
+### Task 2: CMake の `wasm` preset と Node テストハーネス
 
-`wasm/build.sh` でバインディングを wasm にビルドし、Node からモジュールを読み込んで最小のエクスポートを呼べることを実証する。後のタスクの土台となる。
+WASM ビルドを CMake に統合する。専用の `wasm` preset（Emscripten ツールチェーン）と wasm バインディング・ターゲットを追加し、バインディングを wasm にビルドして、Node からモジュールを読み込んで最小のエクスポートを呼べることを実証する。後のタスクの土台となる。
 
 **Files:**
+- Modify: `CMakePresets.json`（`wasm` configure preset と `wasm-build` build preset を追加）
+- Modify: `CMakeLists.txt`（`add_subdirectory(wasm)` を追加）
+- Create: `wasm/CMakeLists.txt`（バインディング・ターゲット。`if(EMSCRIPTEN)` でガード）
 - Create: `wasm/binding.cpp`（最小の embind エクスポート）
-- Create: `wasm/build.sh`
 - Create: `wasm/test/harness.test.js`
 - Create: `wasm/.gitignore`（ホワイトリスト方式）
 - Modify: `AGENTS.md`（構造節に `wasm/` を追記）
 
 **Interfaces:**
-- Produces: `bash wasm/build.sh` が `wasm/binding.wasm` と `wasm/binding.js` を生成する。Node から `Module.wasm_version()`（定数文字列を返す）が呼べる。
+- Produces: `cmake --preset wasm && cmake --build --preset wasm-build` が `build/wasm/binding.js` と `build/wasm/binding.wasm` を生成する。Node から `Module.wasm_version()`（定数文字列を返す）が呼べる。
 
 - [ ] **Step 1: 失敗するテストを書く（Node ハーネス）**
 
-`wasm/test/harness.test.js`:
+`wasm/test/harness.test.js`（モジュールは CMake のビルド出力ディレクトリから読み込む）:
 
 ```js
 const assert = require("node:assert");
-const createModule = require("../binding.js");
+const createModule = require("../../build/wasm/binding.js");
 
 createModule().then((Module) => {
     assert.strictEqual(typeof Module.wasm_version, "function");
@@ -137,44 +139,43 @@ createModule().then((Module) => {
 
 - [ ] **Step 2: ビルドして RED を確認する**
 
-Run: `bash wasm/build.sh && node wasm/test/harness.test.js`
-Expected: FAIL（`binding.cpp` / `build.sh` がまだ無いため）。
+Run: `cmake --preset wasm && cmake --build --preset wasm-build && node wasm/test/harness.test.js`
+Expected: FAIL（`wasm` preset 未定義、または `wasm/CMakeLists.txt` / `binding.cpp` がまだ無いため）。
 
-- [ ] **Step 3: `wasm/binding.cpp` と `wasm/build.sh` を実装する**
+- [ ] **Step 3: `wasm` preset とバインディング・ターゲットを実装する**
 
-`wasm/binding.cpp` は最小の embind バインディングを置く。`#include <emscripten/bind.h>` と `#include "robot_simulator_state_estimation/experiment_runner.hpp"`（ヘッダグラフが wasm でコンパイル可能ことを確認するため）、`EMSCRIPTEN_BINDINGS` マクロで `function("wasm_version", []{ return std::string("0.0.1"); })` を登録する。
+`CMakePresets.json` に `wasm` configure preset を追加する（既存の `debug`/`release` preset の構成に合わせる）。主なフィールド: `binaryDir` を `${sourceDir}/build/wasm`、`toolchainFile` を `$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake`（presets v3 のフィールド。Emscripten 公式が CMakePresets に対して推奨する形）、`cacheVariables` に `BUILD_TESTING=OFF` と `CMAKE_BUILD_TYPE=Release`。対応する `wasm-build` build preset も追加する。ルート `CMakeLists.txt` に `add_subdirectory(wasm)` を追加する。
 
-`wasm/build.sh` はスモークテストで実証済みの呼び出し形を使う:
+`wasm/CMakeLists.txt` はバインディング・ターゲットを `if(EMSCRIPTEN)` でガードする（ネイティブ・ビルドでは無効な空のディレクトリになる）:
 
-```bash
-#!/usr/bin/env bash
-set -euo pipefail
-cd "$(dirname "$0")/.."   # リポジトリルート
-emcc -O2 -std=c++20 \
-    -I include -I third_party/eigen -I third_party/nlohmann_json/include \
-    wasm/binding.cpp \
-    library/config.cpp library/csv_writer.cpp library/metrics.cpp \
-    -I library \
-    -lembind \
-    -sALLOW_MEMORY_GROWTH=1 -sMODULARIZE=1 -sEXPORT_NAME=createModule \
-    -o wasm/binding.js
+```cmake
+if(EMSCRIPTEN)
+    add_executable(binding binding.cpp)
+    target_link_libraries(binding PRIVATE robot_simulator_state_estimation_lib)
+    target_link_options(binding PRIVATE
+        -lembind
+        -sALLOW_MEMORY_GROWTH=1 -sMODULARIZE=1 -sEXPORT_NAME=createModule
+        -sDISABLE_EXCEPTION_CATCHING=0)
+endif()
 ```
 
-注: `experiment_runner.hpp` は header-only なのでライブラリ側の実装は `config.cpp` ほかで足りる是否在は実装時に確認すること（`NoisySimulator` 等が library 側シンボルを必要とすれば対応ソースを追加する）。emsdk の環境変数（`EMSDK` / `EMSDK_NODE`）は実行環境が設定済みであること。
+`wasm/binding.cpp` は最小の embind バインディングを置く。`#include <emscripten/bind.h>` と `#include "robot_simulator_state_estimation/experiment_runner.hpp"`（ヘッダ・グラフが wasm でコンパイル可能であることを確認するため）、`EMSCRIPTEN_BINDINGS` マクロで `function("wasm_version", []{ return std::string("0.0.1"); })` を登録する。
+
+注: `-sDISABLE_EXCEPTION_CATCHING=0` は C++ 例外を JS へ伝播させるための設定（Task 3 の config 検証エラーに必要）。`binding.cpp` に `main()` は無い（wasm モジュールするため）。もし `add_executable` が `main` 欠如を報告したら、ターゲット種別（`add_library` 等）を Emscripten のモジュール扱いに合わせて調整する。emsdk 環境変数 `EMSDK` は実行環境で設定済みこと（preset の `toolchainFile` が `$env{EMSDK}` に依存）。ビルド生成物は `build/wasm/` に出るため、ルート `.gitignore` が `build/` を無視していることを確認する（`build/debug` 等と同じ扱い）。
 
 - [ ] **Step 4: ビルドして GREEN を確認する**
 
-Run: `bash wasm/build.sh && node wasm/test/harness.test.js`
+Run: `cmake --preset wasm && cmake --build --preset wasm-build && node wasm/test/harness.test.js`
 Expected: `HARNESS_OK` が出力され終了コード 0。
 
 - [ ] **Step 5: コミットする**
 
 ```bash
-git add wasm/ AGENTS.md
-git commit -m "[add] Add WASM build pipeline and node test harness."
+git add CMakePresets.json CMakeLists.txt wasm/ AGENTS.md
+git commit -m "[add] Add CMake wasm preset and node test harness."
 ```
 
-注: `wasm/.gitignore` はホワイトリスト方式（`*` + `!*/` + `!/.gitignore` + `!/binding.cpp` + `!/build.sh` + `!/test/harness.test.js`）。ビルド生成物（`binding.wasm` / `binding.js`）はコミットしない。
+注: `wasm/.gitignore` はホワイトリスト方式（`*` + `!*/` + `!/.gitignore` + `!/CMakeLists.txt` + `!/binding.cpp` + `!/test/harness.test.js`）。ビルド生成物（`binding.wasm` / `binding.js`）は `build/wasm/` に出るのでコミットしない。
 
 ---
 
@@ -234,22 +235,22 @@ createModule().then((Module) => {
 
 - [ ] **Step 2: ビルドして RED を確認する**
 
-Run: `bash wasm/build.sh && node wasm/test/reset.test.js`
+Run: `cmake --preset wasm && cmake --build --preset wasm-build && node wasm/test/reset.test.js`
 Expected: FAIL（`wasm_reset` 未実装）。
 
 - [ ] **Step 3: `wasm/binding.cpp` に StepFrameView と wasm_reset を実装する**
 
-`StepFrameView` 構造体（`time` double、`trueState`/`estimate`/`covariance`/`gpsObs`/`encoderTicks` は `std::vector<double>` または `std::optional<std::vector<double>>`）を定義し、`StepFrame` → `StepFrameView` の変換関数（Eigen ベクトルを `std::vector<double>` へ、covariance を行優先平坦 9 要素へ、`nullopt` は空 optional へ）を書く。`wasm_reset(const std::string& json)` は: (1) `parse_experiment_config_json(json, config, error)` を呼び、失敗時に `std::runtime_error(error)` を投げる、(2) 静的な `ExperimentRunner` インスタンスを `reset(config)` する、(3) 返った `StepFrame` を `StepFrameView` に変換して返す。embind 登録は `value_object<StepFrameView>`・`register_vector<double>("VectorDouble")`・`register_optional<...>`・`function("wasm_reset", &wasm_reset)`。例外伝播のため `-fexceptions`（build.sh に追加、または `-sDISABLE_EXCEPTION_CATCHING=0`）。
+`StepFrameView` 構造体（`time` double、`trueState`/`estimate`/`covariance`/`gpsObs`/`encoderTicks` は `std::vector<double>` または `std::optional<std::vector<double>>`）を定義し、`StepFrame` → `StepFrameView` の変換関数（Eigen ベクトルを `std::vector<double>` へ、covariance を行優先平坦 9 要素へ、`nullopt` は空 optional へ）を書く。`wasm_reset(const std::string& json)` は: (1) `parse_experiment_config_json(json, config, error)` を呼び、失敗時に `std::runtime_error(error)` を投げる、(2) 静的な `ExperimentRunner` インスタンスを `reset(config)` する、(3) 返った `StepFrame` を `StepFrameView` に変換して返す。embind 登録は `value_object<StepFrameView>`・`register_vector<double>("VectorDouble")`・`register_optional<...>`・`function("wasm_reset", &wasm_reset)`。例外伝播のため `-sDISABLE_EXCEPTION_CATCHING=0`（Task 2 の `wasm/CMakeLists.txt` のターゲットオプションに設定済み）。
 
 - [ ] **Step 4: ビルドして GREEN を確認する**
 
-Run: `bash wasm/build.sh && node wasm/test/reset.test.js`
+Run: `cmake --preset wasm && cmake --build --preset wasm-build && node wasm/test/reset.test.js`
 Expected: `RESET_OK`、終了コード 0。全アサート PASS。
 
 - [ ] **Step 5: コミットする**
 
 ```bash
-git add wasm/binding.cpp wasm/test/reset.test.js wasm/.gitignore wasm/build.sh
+git add wasm/binding.cpp wasm/test/reset.test.js wasm/.gitignore
 git commit -m "[add] Add StepFrameView mirror and wasm_reset binding."
 ```
 
@@ -305,7 +306,7 @@ createModule().then((Module) => {
 
 - [ ] **Step 2: ビルドして RED を確認する**
 
-Run: `bash wasm/build.sh && node wasm/test/step_result.test.js`
+Run: `cmake --preset wasm && cmake --build --preset wasm-build && node wasm/test/step_result.test.js`
 Expected: FAIL（`wasm_step` / `wasm_result` 未実装）。
 
 - [ ] **Step 3: `wasm/binding.cpp` に wasm_step と wasm_result を実装する**
@@ -314,7 +315,7 @@ Expected: FAIL（`wasm_step` / `wasm_result` 未実装）。
 
 - [ ] **Step 4: ビルドして GREEN を確認する**
 
-Run: `bash wasm/build.sh && node wasm/test/step_result.test.js`
+Run: `cmake --preset wasm && cmake --build --preset wasm-build && node wasm/test/step_result.test.js`
 Expected: `STEP_RESULT_OK`、終了コード 0。全アサート PASS。
 
 - [ ] **Step 5: コミットする**
