@@ -864,6 +864,17 @@ TEST(ConfigJson, NullDurationMeansUnbounded) {
     EXPECT_FALSE(config.simulation.duration.has_value());
 }
 
+TEST(ConfigJson, NonNumericDurationRejected) {
+    const std::string json = R"({
+        "simulator": { "dt": 0.05, "duration": "ten", "seed": 42 }
+    })";
+    rsse::ExperimentConfig config;
+    std::string error;
+    EXPECT_FALSE(rsse::parse_experiment_config_json(json, config, error));
+    EXPECT_NE(error.find("duration"), std::string::npos);
+    EXPECT_NE(error.find("must be a number"), std::string::npos);
+}
+
 TEST(ConfigJson, AbsentDurationKeepsDefault) {
     const std::string json = R"({
         "simulator": { "dt": 0.05, "seed": 42 }
