@@ -41,3 +41,22 @@ jobs:
 
       - name: Test
         run: ctest --preset ${{ matrix.configuration }}
+
+  wasm:
+    name: wasm / node tests
+    runs-on: ubuntu-latest
+    container: emscripten/emsdk
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - name: Configure
+        run: cmake --preset wasm
+      - name: Build
+        run: cmake --build --preset wasm-build --parallel
+      - name: Test
+        run: |
+          node wasm/test/harness.test.js
+          node wasm/test/reset.test.js
+          node wasm/test/step_result.test.js

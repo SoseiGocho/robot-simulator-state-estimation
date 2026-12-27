@@ -79,6 +79,9 @@ StepFrameView wasm_reset(const std::string& json) {
     if (!robot_simulator_state_estimation::parse_experiment_config_json(json, config, error)) {
         throw std::runtime_error(error);
     }
+    if (!robot_simulator_state_estimation::validate_experiment_config(config, error)) {
+        throw std::runtime_error(error);
+    }
     auto& runner = runner_storage();
     if (!runner) runner.emplace(config);
     return to_view(runner->reset(config));

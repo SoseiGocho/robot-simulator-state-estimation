@@ -72,6 +72,8 @@ cmake --build --preset wasm-build
 
 `wasm_result` が返すオブジェクトは `trajectory` / `observations` / `estimates` / `encoderObservations` / `warnings` を持ちます。各サンプルは `{ time, … }` の形で（CSV の列に対応）、`warnings` は文字列配列です。
 
+`wasm_result` は蓄積された全データのコピーを返す（O(n)）ため、終端／メトリクス取得用の呼び出しであり、リアルタイムループでの毎フレーム呼び出しには適しません。リアルタイム描画には `wasm_reset` / `wasm_step` が返すフレームデータを使ってください。
+
 使い方の例:
 
 ```js
