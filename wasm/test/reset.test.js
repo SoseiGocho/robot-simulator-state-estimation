@@ -67,5 +67,18 @@ createModule().then((Module) => {
         /unknown field/
     );
 
+    // Config that parses but fails semantic validation (negative duration) →
+    // wasm_reset throws with the validator's message (R14 follow-up: the input
+    // path must reuse validate_experiment_config, not just the parser).
+    assert.throws(
+        () => Module.wasm_reset(JSON.stringify({
+            simulator: { dt: 0.05, duration: -1.0, seed: 42,
+                         initial_state: { x: 1.0, y: 2.0, theta: 0.0 } },
+            sensors: { gps: { enabled: true, period: 0.1 }, encoders: { enabled: false } },
+            estimator: { enabled: true, type: "ekf" }
+        })),
+        /simulator\.duration must be positive/
+    );
+
     console.log("RESET_OK");
 }).catch((err) => { console.error(err); process.exit(1); });
