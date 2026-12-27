@@ -1,0 +1,10 @@
+*
+!*/
+
+!/.gitignore
+
+!/CMakeLists.txt
+!/binding.cpp
+!/test/harness.test.js
+!/test/reset.test.js
+!/test/step_result.test.js

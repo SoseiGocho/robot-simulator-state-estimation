@@ -8,6 +8,7 @@
 !/source
 !/test
 !/third_party
+!/wasm
 
 !/.gitignore
 

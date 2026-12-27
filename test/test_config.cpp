@@ -853,3 +853,24 @@ TEST(ExperimentConfigTest, ValidatesRobotAndEncoderSettings) {
     config.sensors.encoders.period = 0.02;
     EXPECT_TRUE(rsse::validate_experiment_config(config, error)) << error;
 }
+
+TEST(ConfigJson, NullDurationMeansUnbounded) {
+    const std::string json = R"({
+        "simulator": { "dt": 0.05, "duration": null, "seed": 42 }
+    })";
+    rsse::ExperimentConfig config;
+    std::string error;
+    ASSERT_TRUE(rsse::parse_experiment_config_json(json, config, error)) << error;
+    EXPECT_FALSE(config.simulation.duration.has_value());
+}
+
+TEST(ConfigJson, AbsentDurationKeepsDefault) {
+    const std::string json = R"({
+        "simulator": { "dt": 0.05, "seed": 42 }
+    })";
+    rsse::ExperimentConfig config;
+    std::string error;
+    ASSERT_TRUE(rsse::parse_experiment_config_json(json, config, error)) << error;
+    ASSERT_TRUE(config.simulation.duration.has_value());
+    EXPECT_DOUBLE_EQ(*config.simulation.duration, 10.0);
+}

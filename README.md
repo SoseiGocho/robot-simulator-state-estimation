@@ -16,6 +16,7 @@ GPS 位置センサをシミュレートし、観測値を専用の CSV（`time,
 推定器が有効なときは推定誤差指標（位置誤差 `distance`・方位誤差 `theta_error`）も計算され、CSV に出力できます。
 
 現状は C++ コア（シミュレーター、CLI、状態推定器、プロセスノイズ、推定誤差指標、ホイールエンコーダセンサとオドメトリ融合）と軌跡の可視化用 Python ツールが実装済みです。
+さらに、C++ コアをブラウザから WASM として利用するためのバインディング層（Emscripten / embind）も実装しており、リアルタイム描画 WebUI の下地となります（WebUI 本体は未実装）。
 以降の目標は、Python インターフェース、リアルタイム描画 WebUI、DNN による非線形モデル近似、SQLite による実験データの蓄積と統計分析です（いずれも未実装）。
 
 ## ビルドとテスト
@@ -34,6 +35,57 @@ Release は `debug` を `release` に読み替えてください。
 
 - ビルド出力先は preset ごとに固定（`build/debug`、`build/release`。ルート直下の `build/` ではない）
 - テストは `BUILD_TESTING=ON` でのみ構成される（preset が自動で有効化）
+
+## WASM バインディング
+
+C++ コア（`ExperimentRunner`）をブラウザから WASM として利用するための embind バインディング層です。リアルタイム描画 WebUI の基盤となります（WebUI 本体は未実装）。
+
+ビルドには Emscripten（emsdk）と `EMSDK` 環境変数が必要です。`wasm` preset はネイティブの `debug` / `release` とは別に、`toolchainFile` で Emscripten ツールチェーンを指定します。
+
+```bash
+cmake --preset wasm
+cmake --build --preset wasm-build
+```
+
+ビルド出力は `build/wasm/binding.js` と `build/wasm/binding.wasm` です。`MODULARIZE` により、JavaScript 側は `createModule()` ファクトリからモジュールを受け取ります。
+
+テストには Node.js が必要です。`node wasm/test/harness.test.js` でハーネスを、`node wasm/test/reset.test.js` / `node wasm/test/step_result.test.js` でバインディングを検証します。`ctest` はネイティブの GoogleTest 用であり、WASM の Node テストは含まれません。
+
+公開 API は三つの関数と `StepFrameView` 構造体です（境界の詳細は ADR 2026-12-25-wasm-binding）。
+
+| 関数 | 引数 | 戻り値 | 説明 |
+| --- | --- | --- | --- |
+| `wasm_reset` | 設定 JSON 文字列 | `StepFrameView` | シミュレーターを初期化し t=0 のフレームを返します。不正な設定のときは例外を投げます（JS 側から `try` / `catch` で捕捉でき、エラーメッセージは保持されます）。 |
+| `wasm_step` | 直線速度 `v`、角速度 `omega` | `StepFrameView` または `null` | 制御入力で 1 ステップ進め、フレームを返します。bounded 実行の終端に達すると `null` を返します。`wasm_reset` の前に呼ぶと `std::logic_error` が投げられます。 |
+| `wasm_result` | なし | 結果オブジェクト | 蓄積された軌跡・観測・推定値・エンコーダ観測・警告を返します。 |
+
+`StepFrameView` のフィールド:
+
+| フィールド | 型 | 意味 |
+| --- | --- | --- |
+| `time` | `number` | 時刻 [s] |
+| `trueState` | `number[]` | 真の状態 `[x, y, theta]` |
+| `estimate` | `number[]` または `null` | 推定状態 `[x, y, theta]`（推定器無効時は `null`） |
+| `covariance` | `number[]` または `null` | 推定誤差共分散（行優先の平坦 9 要素。推定器無効時は `null`） |
+| `gpsObs` | `number[]` または `null` | GPS 観測 `[x, y]`（GPS 無効時は `null`） |
+| `encoderTicks` | `number[]` または `null` | エンコーダ観測（ホイールティック増分。エンコーダ無効時は `null`） |
+
+`wasm_result` が返すオブジェクトは `trajectory` / `observations` / `estimates` / `encoderObservations` / `warnings` を持ちます。各サンプルは `{ time, … }` の形で（CSV の列に対応）、`warnings` は文字列配列です。
+
+使い方の例:
+
+```js
+const createModule = require("./build/wasm/binding.js");
+createModule().then((Module) => {
+    Module.wasm_reset(JSON.stringify({ simulator: { dt: 0.1, duration: 10.0 } }));
+    let frame = Module.wasm_step(1.0, 0.0);
+    while (frame !== null) {
+        console.log(frame.time, frame.trueState);
+        frame = Module.wasm_step(1.0, 0.0);
+    }
+    const result = Module.wasm_result();
+});
+```
 
 ## CLI の利用
 
@@ -208,6 +260,7 @@ CSV で出力した軌跡を Python で可視化できます。詳細は [`scrip
 | `test/` | テスト（Google Test） |
 | `script/` | 補助スクリプト（軌跡プロット、実験タスクランナー） |
 | `third_party/` | Eigen3、nlohmann/json、GoogleTest（git submodule） |
+| `wasm/` | WASM バインディング（Emscripten / embind。`binding.cpp` と Node テスト） |
 
 ## License
 

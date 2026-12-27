@@ -39,6 +39,7 @@ Release は `debug` を `release` に読み替える。
 - `test/` — テスト（Google Test）。
 - `script/` — 補助スクリプト（matplotlib。環境管理は`uv`）。`plot_trajectory.py`（軌跡プロット）、`run_experiment.py`（実験タスクランナー）。
 - `third_party/` — Eigen3、nlohmann/json、GoogleTest（いずれも submodule）。コア以外の実装は置かない。
+- `wasm/` — WASM バインディング（Emscripten/embind。`binding.cpp`、Node テストハーネス `test/harness.test.js`）。
 - `.github/` — CIワークフロー（`workflows/ci.yml`）。
 - `document/` — 実装計画（`plan/`）とアーキテクチャ決定記録（`architecture_decision_record/`）。
 

@@ -20,7 +20,7 @@
 ## Decision
 
 1. **エントリポイント分離**: `run()` はバッチ・固定 control のまま残す。`initialize(config)` / `advance(control)` を切り出し、`run()` / `reset()` / `step()` で共有する（ループ論理の二重化を構造的に防止）。
-2. **`duration` のオプショナル化**: `SimulationConfig::duration` を `std::optional<double>`（既定 10.0）にする。`nullopt` は無制限（unbounded）を意味する。**JSON/CLI では unbounded duration を表現しない** — JSON での指定不在は従来どおり既定 10.0（後方互換）。unbounded はプログラマチックな設定のみで表す。
+2. **`duration` のオプショナル化**: `SimulationConfig::duration` を `std::optional<double>`（既定 10.0）にする。`nullopt` は無制限（unbounded）を意味する。**JSON/CLI では unbounded duration を表現しない** — JSON での指定不在は従来どおり既定 10.0（後方互換）。unbounded はプログラマチックな設定のみで表す。（→ 2026-12-25 改修: JSON の `"duration": null` で unbounded を表現可能にした。CLI 側の bounded 制約は `run()` が担保。詳細は ADR 2026-12-25-wasm-binding の Decision 7。）
 3. **StepFrame**: `reset()` は t=0 の `StepFrame` を返し、`step(control)` は各歩のフレームを返す。`estimate` / `covariance` は推定器が有効な時のみ存在し、GPS / エンコーダ観測はオプショナル。
 4. **step() の終端セマンティクス**: bounded は終端到達で `std::nullopt`、unbounded は無限にフレームを供給、`reset()` 前の呼び出しは `std::logic_error`。
 5. **wall-clock 同期は呼び出し側責務**: `step()` は常に正確に 1 `dt` 進める（fixed-time stepping が C++ 側の決定性を保つ）。
@@ -39,7 +39,7 @@
 コスト／トレードオフ:
 
 - `result()` は O(n) コピー — 毎フレーム呼ぶと O(n²) に悪化する。doc に注記した。
-- unbounded duration は JSON/CLI で表現できない（意図的。必要になれば後方互換を壊す別決定として扱う）。
+- unbounded duration は JSON/CLI で表現できない（意図的。必要になれば後方互換を壊す別決定として扱う）。→ 2026-12-25: その別決定が ADR 2026-12-25-wasm-binding の Decision 7 として採られ、JSON は `"duration": null` で unbounded を表現可能になった。
 - 例外の位置がコンストラクタから run()/reset()/step() へ移った。
 - `run()`/`reset()` の `dt <= 0` 挙動が未定義動作から `std::invalid_argument` に変化する（意図的。有効な config の出力は不変）。
 - `run()` 後の `step()`（bounded は即 nullopt）は計画に明記されない創発的挙動（一貫しており低リスク）。
